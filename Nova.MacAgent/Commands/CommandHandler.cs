@@ -1,7 +1,9 @@
-using Nova.MacAgent.Tools;
+using System.Text.Json;
 using Nova.Core.Commands;
 using Nova.MacAgent.Computer;
-
+using Nova.MacAgent.Computer.Accessibility;
+using Nova.MacAgent.Computer.Accessibility.Queries;
+using Nova.MacAgent.Tools;
 
 namespace Nova.MacAgent.Commands;
 
@@ -13,6 +15,9 @@ public class CommandHandler
     private readonly MacApplicationController _applicationController;
     private readonly MacInputController _inputController;
     private readonly MacScreenInspector _screenInspector;
+    private readonly MacAccessibilityInspector _accessibilityInspector;
+    private readonly AccessibilityQueryEngine _accessibilityQueryEngine;
+
     public CommandHandler()
     {
         _appLauncher = new MacAppLauncher();
@@ -20,10 +25,21 @@ public class CommandHandler
         _screenshot = new MacScreenshot();
         _applicationController = new MacApplicationController();
         _inputController = new MacInputController();
-        _screenInspector = new MacScreenInspector(_applicationController,_screenshot);
+
+        _screenInspector =
+            new MacScreenInspector(
+                _applicationController,
+                _screenshot);
+
+        _accessibilityInspector =
+            new MacAccessibilityInspector();
+
+        _accessibilityQueryEngine =
+            new AccessibilityQueryEngine();
     }
 
-    public Task<NovaCommandResult> HandleAsync(NovaCommand command)
+    public Task<NovaCommandResult> HandleAsync(
+        NovaCommand command)
     {
         Console.WriteLine(
             $"Command received: {command.Type}");
@@ -75,14 +91,23 @@ public class CommandHandler
                 case "computer.inspect_screen":
                     return Task.FromResult(
                         InspectScreen(command));
-                
+
+                case "computer.inspect_accessibility":
+                    return Task.FromResult(
+                        InspectAccessibility(command));
+
+                case "computer.query_accessibility":
+                    return Task.FromResult(
+                        QueryAccessibility(command));
+
                 default:
                     return Task.FromResult(
                         new NovaCommandResult
                         {
                             CommandId = command.Id,
                             Success = false,
-                            Message = $"Unknown command: {command.Type}"
+                            Message =
+                                $"Unknown command: {command.Type}"
                         });
             }
         }
@@ -98,7 +123,8 @@ public class CommandHandler
         }
     }
 
-    private NovaCommandResult OpenApp(NovaCommand command)
+    private NovaCommandResult OpenApp(
+        NovaCommand command)
     {
         if (!command.Arguments.TryGetValue(
                 "app",
@@ -108,7 +134,8 @@ public class CommandHandler
             {
                 CommandId = command.Id,
                 Success = false,
-                Message = "Missing required argument: app"
+                Message =
+                    "Missing required argument: app"
             };
         }
 
@@ -128,11 +155,13 @@ public class CommandHandler
         {
             CommandId = command.Id,
             Success = true,
-            Message = $"Application '{appName}' opened successfully."
+            Message =
+                $"Application '{appName}' opened successfully."
         };
     }
 
-    private NovaCommandResult OpenUrl(NovaCommand command)
+    private NovaCommandResult OpenUrl(
+        NovaCommand command)
     {
         if (!command.Arguments.TryGetValue(
                 "url",
@@ -142,7 +171,8 @@ public class CommandHandler
             {
                 CommandId = command.Id,
                 Success = false,
-                Message = "Missing required argument: url"
+                Message =
+                    "Missing required argument: url"
             };
         }
 
@@ -162,26 +192,31 @@ public class CommandHandler
         {
             CommandId = command.Id,
             Success = true,
-            Message = $"URL opened successfully: {url}"
+            Message =
+                $"URL opened successfully: {url}"
         };
     }
 
-    private NovaCommandResult TakeScreenshot(NovaCommand command)
+    private NovaCommandResult TakeScreenshot(
+        NovaCommand command)
     {
-        var filePath = _screenshot.Capture();
+        var filePath =
+            _screenshot.Capture();
 
         return new NovaCommandResult
         {
             CommandId = command.Id,
             Success = true,
-            Message = $"Screenshot captured: {filePath}"
+            Message =
+                $"Screenshot captured: {filePath}"
         };
     }
 
     private NovaCommandResult GetForegroundApp(
         NovaCommand command)
     {
-        var app = _applicationController.GetForegroundApp();
+        var app =
+            _applicationController.GetForegroundApp();
 
         return new NovaCommandResult
         {
@@ -202,7 +237,8 @@ public class CommandHandler
             {
                 CommandId = command.Id,
                 Success = false,
-                Message = "Missing required argument: app"
+                Message =
+                    "Missing required argument: app"
             };
         }
 
@@ -225,18 +261,28 @@ public class CommandHandler
         };
     }
 
-    private NovaCommandResult Click(NovaCommand command)
+    private NovaCommandResult Click(
+        NovaCommand command)
     {
-        if (!command.Arguments.TryGetValue("x", out var xValue) ||
-            !command.Arguments.TryGetValue("y", out var yValue) ||
-            !int.TryParse(xValue, out var x) ||
-            !int.TryParse(yValue, out var y))
+        if (!command.Arguments.TryGetValue(
+                "x",
+                out var xValue) ||
+            !command.Arguments.TryGetValue(
+                "y",
+                out var yValue) ||
+            !int.TryParse(
+                xValue,
+                out var x) ||
+            !int.TryParse(
+                yValue,
+                out var y))
         {
             return new NovaCommandResult
             {
                 CommandId = command.Id,
                 Success = false,
-                Message = "click requires integer x and y arguments."
+                Message =
+                    "click requires integer x and y arguments."
             };
         }
 
@@ -246,18 +292,24 @@ public class CommandHandler
         {
             CommandId = command.Id,
             Success = true,
-            Message = $"Clicked at ({x}, {y})."
+            Message =
+                $"Clicked at ({x}, {y})."
         };
     }
-    private NovaCommandResult Type(NovaCommand command)
+
+    private NovaCommandResult Type(
+        NovaCommand command)
     {
-        if (!command.Arguments.TryGetValue("text", out var text))
+        if (!command.Arguments.TryGetValue(
+                "text",
+                out var text))
         {
             return new NovaCommandResult
             {
                 CommandId = command.Id,
                 Success = false,
-                Message = "type requires a text argument."
+                Message =
+                    "type requires a text argument."
             };
         }
 
@@ -271,18 +323,28 @@ public class CommandHandler
         };
     }
 
-    private NovaCommandResult DoubleClick(NovaCommand command)
+    private NovaCommandResult DoubleClick(
+        NovaCommand command)
     {
-        if (!command.Arguments.TryGetValue("x", out var xValue) ||
-            !command.Arguments.TryGetValue("y", out var yValue) ||
-            !int.TryParse(xValue, out var x) ||
-            !int.TryParse(yValue, out var y))
+        if (!command.Arguments.TryGetValue(
+                "x",
+                out var xValue) ||
+            !command.Arguments.TryGetValue(
+                "y",
+                out var yValue) ||
+            !int.TryParse(
+                xValue,
+                out var x) ||
+            !int.TryParse(
+                yValue,
+                out var y))
         {
             return new NovaCommandResult
             {
                 CommandId = command.Id,
                 Success = false,
-                Message = "double_click requires integer x and y arguments."
+                Message =
+                    "double_click requires integer x and y arguments."
             };
         }
 
@@ -292,19 +354,24 @@ public class CommandHandler
         {
             CommandId = command.Id,
             Success = true,
-            Message = $"Double-clicked at ({x}, {y})."
+            Message =
+                $"Double-clicked at ({x}, {y})."
         };
     }
 
-    private NovaCommandResult PressKey(NovaCommand command)
+    private NovaCommandResult PressKey(
+        NovaCommand command)
     {
-        if (!command.Arguments.TryGetValue("key", out var key))
+        if (!command.Arguments.TryGetValue(
+                "key",
+                out var key))
         {
             return new NovaCommandResult
             {
                 CommandId = command.Id,
                 Success = false,
-                Message = "press_key requires a key argument."
+                Message =
+                    "press_key requires a key argument."
             };
         }
 
@@ -314,22 +381,27 @@ public class CommandHandler
         {
             CommandId = command.Id,
             Success = true,
-            Message = $"Pressed key '{key}'."
+            Message =
+                $"Pressed key '{key}'."
         };
     }
 
-    private NovaCommandResult Scroll(NovaCommand command)
+    private NovaCommandResult Scroll(
+        NovaCommand command)
     {
         if (!command.Arguments.TryGetValue(
                 "amount",
                 out var amountValue) ||
-            !int.TryParse(amountValue, out var amount))
+            !int.TryParse(
+                amountValue,
+                out var amount))
         {
             return new NovaCommandResult
             {
                 CommandId = command.Id,
                 Success = false,
-                Message = "scroll requires an integer amount."
+                Message =
+                    "scroll requires an integer amount."
             };
         }
 
@@ -339,11 +411,13 @@ public class CommandHandler
         {
             CommandId = command.Id,
             Success = true,
-            Message = $"Scrolled by {amount}."
+            Message =
+                $"Scrolled by {amount}."
         };
     }
 
-    private NovaCommandResult InspectScreen(NovaCommand command)
+    private NovaCommandResult InspectScreen(
+        NovaCommand command)
     {
         var observation =
             _screenInspector.Inspect();
@@ -352,8 +426,103 @@ public class CommandHandler
         {
             CommandId = command.Id,
             Success = true,
-            Message = System.Text.Json.JsonSerializer.Serialize(
-                observation)
+            Message =
+                JsonSerializer.Serialize(
+                    observation)
+        };
+    }
+
+
+    private NovaCommandResult QueryAccessibility(
+        NovaCommand command)
+    {
+        var query =
+            new AccessibilityQuery
+            {
+                Role = GetArgument(command, "role"),
+                TitleContains = GetArgument(command, "titleContains"),
+                DescriptionContains = GetArgument(command, "descriptionContains"),
+                ValueContains = GetArgument(command, "valueContains"),
+                Action = GetArgument(command, "action")
+            };
+
+        if (bool.TryParse(
+                GetArgument(command, "focused"),
+                out var focused))
+        {
+            query.Focused = focused;
+        }
+
+        if (bool.TryParse(
+                GetArgument(command, "enabled"),
+                out var enabled))
+        {
+            query.Enabled = enabled;
+        }
+
+        if (bool.TryParse(
+                GetArgument(command, "selected"),
+                out var selected))
+        {
+            query.Selected = selected;
+        }
+
+        if (int.TryParse(
+                GetArgument(command, "maxResults"),
+                out var maxResults))
+        {
+            query.MaxResults = maxResults;
+        }
+
+        var elements =
+            _accessibilityInspector
+                .InspectAsync()
+                .GetAwaiter()
+                .GetResult();
+
+        var matches =
+            _accessibilityQueryEngine.Find(
+                elements,
+                query);
+
+        return new NovaCommandResult
+        {
+            CommandId = command.Id,
+            Success = true,
+            Message =
+                JsonSerializer.Serialize(
+                    matches)
+        };
+    }
+
+    private static string GetArgument(
+        NovaCommand command,
+        string key)
+    {
+        return command.Arguments.TryGetValue(
+            key,
+            out var value)
+            ? value
+            : string.Empty;
+    }
+
+
+    private NovaCommandResult InspectAccessibility(
+        NovaCommand command)
+    {
+        var elements =
+            _accessibilityInspector
+                .InspectAsync()
+                .GetAwaiter()
+                .GetResult();
+
+        return new NovaCommandResult
+        {
+            CommandId = command.Id,
+            Success = true,
+            Message =
+                JsonSerializer.Serialize(
+                    elements)
         };
     }
 }

@@ -19,5 +19,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Nova.Core\Nova.Core.csproj" />
   </ItemGroup>
-
+<ItemGroup>
+  <None Include="Computer/Accessibility/Native/accessibility_inspector.swift"
+        CopyToOutputDirectory="PreserveNewest"
+        Link="accessibility_inspector.swift" />
+</ItemGroup>
 </Project>
