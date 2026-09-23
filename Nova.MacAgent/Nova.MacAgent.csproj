@@ -23,5 +23,8 @@
   <None Include="Computer/Accessibility/Native/accessibility_inspector.swift"
         CopyToOutputDirectory="PreserveNewest"
         Link="accessibility_inspector.swift" />
+  <None Include="Computer/Accessibility/Native/accessibility_press.swift"
+        CopyToOutputDirectory="PreserveNewest"
+        Link="accessibility_press.swift" />
 </ItemGroup>
 </Project>

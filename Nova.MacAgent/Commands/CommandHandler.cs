@@ -17,6 +17,7 @@ public class CommandHandler
     private readonly MacScreenInspector _screenInspector;
     private readonly MacAccessibilityInspector _accessibilityInspector;
     private readonly AccessibilityQueryEngine _accessibilityQueryEngine;
+    private readonly MacAccessibilityActionInvoker _accessibilityActionInvoker;
 
     public CommandHandler()
     {
@@ -36,6 +37,9 @@ public class CommandHandler
 
         _accessibilityQueryEngine =
             new AccessibilityQueryEngine();
+
+        _accessibilityActionInvoker =
+            new MacAccessibilityActionInvoker();
     }
 
     public Task<NovaCommandResult> HandleAsync(
@@ -99,6 +103,10 @@ public class CommandHandler
                 case "computer.query_accessibility":
                     return Task.FromResult(
                         QueryAccessibility(command));
+
+                case "computer.press_accessibility":
+                    return Task.FromResult(
+                        PressAccessibility(command));
 
                 default:
                     return Task.FromResult(
@@ -504,6 +512,25 @@ public class CommandHandler
             out var value)
             ? value
             : string.Empty;
+    }
+
+
+
+    private NovaCommandResult PressAccessibility(
+        NovaCommand command)
+    {
+        var output =
+            _accessibilityActionInvoker
+                .PressAsync(command.Arguments)
+                .GetAwaiter()
+                .GetResult();
+
+        return new NovaCommandResult
+        {
+            CommandId = command.Id,
+            Success = true,
+            Message = output
+        };
     }
 
 
