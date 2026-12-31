@@ -1,0 +1,74 @@
+name: Build Nova iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - "Nova.iOS/**"
+      - ".github/workflows/ios-ipa.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build unsigned iOS app
+        run: |
+          xcodebuild \
+            -project Nova.iOS/NovaMobile.xcodeproj \
+            -scheme NovaMobile \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package NovaMobile.ipa
+        run: |
+          rm -rf Payload NovaMobile.ipa
+          mkdir -p Payload
+          APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 2 -name '*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "Built .app bundle not found!" >&2
+            ls -la build/Build/Products/Release-iphoneos >&2 || true
+            exit 1
+          fi
+          echo "Packaging $APP_PATH"
+          cp -R "$APP_PATH" Payload/
+          zip -qry NovaMobile.ipa Payload
+          ls -lh NovaMobile.ipa
+
+      - name: Upload IPA workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NovaMobile-ipa
+          path: NovaMobile.ipa
+          retention-days: 30
+
+      - name: Publish IPA to GitHub Release (ios-latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="Latest Nova iOS build (commit ${GITHUB_SHA::7}). Download NovaMobile.ipa and install onto your iPhone with AltStore or Sideloadly (no Xcode required)."
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest NovaMobile.ipa --clobber
+            gh release edit ios-latest --notes "$NOTES"
+          else
+            gh release create ios-latest NovaMobile.ipa \
+              --title "Nova iOS (Latest)" \
+              --notes "$NOTES" \
+              --latest
+          fi
