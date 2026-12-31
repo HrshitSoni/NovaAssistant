@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "math.calculate",
+  "title": "Calculate a math expression",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "expression", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "eval",
+      "mechanism": "math",
+      "op": "evaluate",
+      "output": "result",
+      "args": { "expression": "{{expression}}" },
+      "timeoutSeconds": 5
+    }
+  ],
+  "post": [
+    { "check": "not_empty", "args": { "text": "{{result}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

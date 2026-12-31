@@ -19,6 +19,10 @@
   <ItemGroup>
     <ProjectReference Include="..\Nova.Core\Nova.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nova.Tests" />
+  </ItemGroup>
 <ItemGroup>
   <None Include="Computer/Accessibility/Native/accessibility_inspector.swift"
         CopyToOutputDirectory="PreserveNewest"
@@ -26,5 +30,23 @@
   <None Include="Computer/Accessibility/Native/accessibility_press.swift"
         CopyToOutputDirectory="PreserveNewest"
         Link="accessibility_press.swift" />
+  <None Include="Computer/Accessibility/Native/accessibility_set_value.swift"
+        CopyToOutputDirectory="PreserveNewest"
+        Link="accessibility_set_value.swift" />
+  <None Include="Computer/Bluetooth/Native/bluetooth_control.swift"
+        CopyToOutputDirectory="PreserveNewest"
+        Link="bluetooth_control.swift" />
+  <None Include="Computer/Workspace/Native/workspace_context.swift"
+        CopyToOutputDirectory="PreserveNewest"
+        Link="workspace_context.swift" />
+  <None Include="Tools/Native/video_motion_check.swift"
+        CopyToOutputDirectory="PreserveNewest"
+        Link="video_motion_check.swift" />
+  <None Include="Tools/Native/visual_grid_frame.swift"
+        CopyToOutputDirectory="PreserveNewest"
+        Link="visual_grid_frame.swift" />
+  <None Include="Tools/Native/contacts_sync.swift"
+        CopyToOutputDirectory="PreserveNewest"
+        Link="contacts_sync.swift" />
 </ItemGroup>
 </Project>

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "app.quit",
+  "title": "Quit an app",
+  "app": "",
+  "risk": "reversible",
+  "params": [
+    { "name": "app", "type": "string", "required": true }
+  ],
+  "pre": [
+    { "check": "app_installed", "args": { "app": "{{app}}" } }
+  ],
+  "steps": [
+    {
+      "id": "quit",
+      "mechanism": "applescript",
+      "args": { "script": "tell application \"{{app}}\" to quit" },
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [
+    { "check": "process_not_running", "args": { "name": "{{app}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

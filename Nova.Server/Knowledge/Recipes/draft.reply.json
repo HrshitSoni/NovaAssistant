@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "draft.reply",
+  "title": "Draft a reply to a message or open page (copies ready-to-paste draft to clipboard, never sends)",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "intent", "type": "string", "required": true, "grounded": false },
+    { "name": "context", "type": "string", "required": false, "default": "", "grounded": false },
+    { "name": "tone", "type": "string", "required": false, "default": "polite and concise", "grounded": false }
+  ],
+  "steps": [
+    {
+      "id": "draft",
+      "mechanism": "draft",
+      "op": "reply",
+      "output": "draftText",
+      "args": {
+        "intent": "{{intent}}",
+        "context": "{{context}}",
+        "tone": "{{tone}}"
+      },
+      "timeoutSeconds": 30
+    }
+  ],
+  "post": [
+    { "check": "not_empty", "args": { "text": "{{draftText}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

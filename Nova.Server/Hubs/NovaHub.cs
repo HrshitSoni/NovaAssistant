@@ -31,38 +31,25 @@ public class NovaHub : Hub
             IsOnline = true
         };
 
+        var existing = _devices.Get(deviceId);
+        var isNewConnection = existing is null ||
+            existing.ConnectionId != Context.ConnectionId;
+
         _devices.Register(
             device,
             Context.ConnectionId);
 
-        Console.WriteLine(
-            $"Device registered: {device.Name} ({device.Type})");
+        // The agent re-registers every 60 seconds. Only log a real
+        // (re)connect so the console is not spammed once a minute.
+        if (isNewConnection)
+        {
+            Console.WriteLine(
+                $"Device registered: {device.Name} ({device.Type})");
+        }
 
         await Clients.Caller.SendAsync(
             "DeviceRegistered",
             device);
-    }
-
-    public async Task SendCommandToDevice(
-        string deviceId,
-        NovaCommand command)
-    {
-        var device = _devices.Get(deviceId);
-
-        if (device is null)
-        {
-            throw new HubException(
-                $"Device '{deviceId}' was not found.");
-        }
-
-        if (!device.IsOnline || device.ConnectionId is null)
-        {
-            throw new HubException(
-                $"Device '{deviceId}' is offline.");
-        }
-
-        await Clients.Client(device.ConnectionId)
-            .SendAsync("ReceiveCommand", command);
     }
 
     public async Task CommandResult(
@@ -74,19 +61,30 @@ public class NovaHub : Hub
         Console.WriteLine(
             $"Success: {result.Success}");
 
-        Console.WriteLine(
-            $"Message: {result.Message}");
-
         _resultWaiter.Complete(result);
 
         await Task.CompletedTask;
     }
-    public override async Task OnDisconnectedAsync(
-        Exception? exception)
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        Console.WriteLine(
-            $"Device disconnected: {Context.ConnectionId}");
+        var connectionId = Context.ConnectionId;
+        var device = _devices.FindByConnectionId(connectionId);
+
+        if (device is not null)
+        {
+            _devices.Disconnect(device.DeviceId, connectionId);
+
+            Console.WriteLine(
+                $"Device disconnected: {device.DeviceId}, connection: {connectionId}");
+        }
+        else
+        {
+            Console.WriteLine(
+                $"Unregistered connection disconnected: {connectionId}");
+        }
 
         await base.OnDisconnectedAsync(exception);
     }
+
 }

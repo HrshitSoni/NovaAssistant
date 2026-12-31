@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "web.back",
+  "title": "Go back to the previous page in the browser",
+  "app": "",
+  "risk": "safe",
+  "params": [],
+  "steps": [
+    {
+      "id": "back",
+      "mechanism": "device",
+      "op": "web.back",
+      "output": "result",
+      "args": {},
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [
+    { "check": "text_contains", "args": { "text": "{{result}}", "expected": "\"success\":true" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "workspace.summary",
+  "title": "Inspect the live Mac workspace (open apps, windows, browser tabs, active projects, recent tasks) and summarize what the user is currently doing",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    {
+      "name": "question",
+      "type": "string",
+      "required": false,
+      "default": "Give me a concise summary of what I am currently doing.",
+      "grounded": false
+    }
+  ],
+  "steps": [
+    {
+      "id": "summarize",
+      "mechanism": "workspace",
+      "op": "summarize",
+      "output": "summary",
+      "args": { "question": "{{question}}" },
+      "timeoutSeconds": 30
+    }
+  ],
+  "post": [
+    { "check": "not_empty", "args": { "text": "{{summary}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

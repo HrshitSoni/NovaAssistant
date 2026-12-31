@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "web.answer",
+  "title": "Look up an answer on the web headlessly",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "query", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "lookup",
+      "mechanism": "search",
+      "op": "query",
+      "output": "results",
+      "args": { "query": "{{query}}", "maxResults": "3" },
+      "timeoutSeconds": 15
+    }
+  ],
+  "post": [
+    { "check": "not_empty", "args": { "text": "{{results}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

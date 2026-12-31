@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "bluetooth.on",
+  "title": "Turn Bluetooth on",
+  "app": "",
+  "risk": "reversible",
+  "params": [],
+  "steps": [
+    {
+      "id": "power",
+      "mechanism": "device",
+      "op": "computer.bluetooth",
+      "args": { "action": "power_on" },
+      "timeoutSeconds": 20
+    }
+  ],
+  "post": [
+    { "check": "bluetooth_power", "args": { "state": "on" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

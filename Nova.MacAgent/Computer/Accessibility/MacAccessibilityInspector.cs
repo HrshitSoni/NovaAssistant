@@ -15,9 +15,15 @@ public class MacAccessibilityInspector
                 "accessibility_inspector.swift");
     }
 
-    public async Task<IReadOnlyList<MacAccessibilityElement>>
-        InspectAsync(
-            CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<MacAccessibilityElement>> InspectAsync(
+        CancellationToken cancellationToken = default) =>
+        InspectAsync(string.Empty, 8, 2500, cancellationToken);
+
+    public async Task<IReadOnlyList<MacAccessibilityElement>> InspectAsync(
+        string appName,
+        int maxDepth = 8,
+        int maxElements = 2500,
+        CancellationToken cancellationToken = default)
     {
         if (!File.Exists(_scriptPath))
         {
@@ -50,6 +56,10 @@ public class MacAccessibilityInspector
                         CreateNoWindow = true
                     }
             };
+
+        process.StartInfo.ArgumentList.Add($"app={appName ?? string.Empty}");
+        process.StartInfo.ArgumentList.Add($"maxDepth={Math.Clamp(maxDepth, 0, 40)}");
+        process.StartInfo.ArgumentList.Add($"maxElements={Math.Clamp(maxElements, 1, 5000)}");
 
         try
         {
@@ -176,7 +186,12 @@ public class MacAccessibilityInspector
                         Depth =
                             GetInt(
                                 root,
-                                "depth")
+                                "depth"),
+
+                        X = GetInt(root, "x"),
+                        Y = GetInt(root, "y"),
+                        Width = GetInt(root, "width"),
+                        Height = GetInt(root, "height")
                     });
             }
             catch (JsonException)

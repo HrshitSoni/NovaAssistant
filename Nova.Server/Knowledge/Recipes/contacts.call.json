@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "contacts.call",
+  "title": "Call a contact",
+  "app": "FaceTime",
+  "risk": "irreversible",
+  "unverifiable": true,
+  "params": [
+    { "name": "contact", "type": "string", "required": true }
+  ],
+  "pre": [],
+  "steps": [
+    {
+      "id": "number",
+      "mechanism": "applescript",
+      "op": "run",
+      "output": "number",
+      "args": {
+        "script": "tell application \"Contacts\" to get value of (first phone of (first person whose name is \"{{contact}}\"))"
+      },
+      "post": { "check": "not_empty", "args": { "text": "{{number}}" } },
+      "timeoutSeconds": 15
+    },
+    {
+      "id": "dial",
+      "mechanism": "url",
+      "op": "open",
+      "idempotent": false,
+      "args": { "url": "tel:{{number}}" },
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [],
+  "stats": { "runs": 0, "successes": 0 }
+}

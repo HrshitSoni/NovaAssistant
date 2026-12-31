@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "bluetooth.disconnect",
+  "title": "Disconnect a paired Bluetooth device",
+  "app": "",
+  "risk": "reversible",
+  "params": [
+    { "name": "device", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "disconnect",
+      "mechanism": "device",
+      "op": "computer.bluetooth",
+      "args": { "action": "disconnect", "name": "{{device}}" },
+      "timeoutSeconds": 20
+    }
+  ],
+  "post": [
+    { "check": "bluetooth_connected", "args": { "name": "{{device}}", "connected": "false" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

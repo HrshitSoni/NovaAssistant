@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "screenshot",
+  "title": "Take a screenshot",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "path", "type": "string", "required": false, "default": "/tmp/nova-screenshot.png" }
+  ],
+  "steps": [
+    {
+      "id": "capture",
+      "mechanism": "cli",
+      "permission": "screen-recording",
+      "args": { "file": "/usr/sbin/screencapture", "args": "-x|{{path}}" },
+      "timeoutSeconds": 20
+    }
+  ],
+  "post": [
+    { "check": "file_exists", "args": { "path": "{{path}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

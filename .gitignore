@@ -6,3 +6,14 @@ obj/
 appsettings.Development.json
 Screenshots/
 .local/
+.DS_Store
+Library/
+Nova.iOS/build/
+Nova.iOS/Payload/
+Nova.iOS/*.ipa
+Nova.Server/Knowledge/Contacts/
+Nova.Server/Knowledge/Context/
+Nova.Server/Knowledge/Memory/
+Nova.Server/Knowledge/Runs/
+Nova.Server/Knowledge/Sessions/
+Nova.Server/Knowledge/Traces/

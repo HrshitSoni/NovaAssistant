@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "clipboard.copy",
+  "title": "Copy text to the clipboard",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "text", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "copy",
+      "mechanism": "applescript",
+      "op": "run",
+      "args": { "script": "set the clipboard to \"{{text}}\"" },
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [
+    { "check": "clipboard_equals", "args": { "text": "{{text}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "bluetooth.connect",
+  "title": "Turn Bluetooth on and connect a paired device",
+  "app": "",
+  "risk": "reversible",
+  "params": [
+    { "name": "device", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "connect",
+      "mechanism": "device",
+      "op": "computer.bluetooth",
+      "args": { "action": "connect", "name": "{{device}}" },
+      "timeoutSeconds": 40
+    }
+  ],
+  "post": [
+    { "check": "bluetooth_connected", "args": { "name": "{{device}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

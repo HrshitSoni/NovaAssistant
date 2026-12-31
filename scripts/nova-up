@@ -1,0 +1,169 @@
+#!/usr/bin/env zsh
+# One-command instant launcher for all 3 Nova components with Gemini:
+#   1. Nova.Server   (http://localhost:5059, Gemini 3.5 Flash)
+#   2. Nova.MacAgent (ws://127.0.0.1:5065/ws -> Nova.Server)
+#   3. Nova.app      (native macOS voice & menu-bar client)
+#
+# Usage:
+#   ./scripts/nova-up           # instant start (rebuilds only if code changed)
+#   ./scripts/nova-up --build   # force rebuild all 3 and start
+#   ./scripts/nova-up stop      # stop all 3 cleanly
+#   ./scripts/nova-up status    # show running processes and ports
+#   ./scripts/nova-up logs      # tail live server & macagent logs
+
+set -euo pipefail
+unsetopt BG_NICE 2>/dev/null || true
+
+ROOT="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.dirname(os.path.realpath(sys.argv[1]))))' "$0")"
+LOG_DIR="$ROOT/.local/logs"
+SERVER_DLL="$ROOT/Nova.Server/bin/Debug/net10.0/Nova.Server.dll"
+AGENT_DLL="$ROOT/Nova.MacAgent/bin/Debug/net10.0/Nova.MacAgent.dll"
+SERVER_URL="${NOVA_URL:-http://localhost:5059}"
+MODE="${1:-start}"
+
+stop_all() {
+  # Stop NovaMenuBar, Nova.Server, Nova.MacAgent, and any dotnet run wrappers cleanly.
+  pkill -x NovaMenuBar >/dev/null 2>&1 || true
+  pkill -f "Nova\.Server\.dll|Nova\.Server/bin/.*Nova\.Server|dotnet run --project Nova\.Server" >/dev/null 2>&1 || true
+  pkill -f "Nova\.MacAgent\.dll|Nova\.MacAgent/bin/.*Nova\.MacAgent|dotnet run --project Nova\.MacAgent" >/dev/null 2>&1 || true
+  # Free ports 5059 and 5065 if any stray listener remains.
+  local pids
+  for port in 5059 5065; do
+    pids="$(lsof -tiTCP:${port} -sTCP:LISTEN 2>/dev/null || true)"
+    if [[ -n "$pids" ]]; then
+      echo "$pids" | xargs kill >/dev/null 2>&1 || true
+    fi
+  done
+  sleep 0.3
+}
+
+show_status() {
+  echo "=== Nova Processes ==="
+  ps aux | grep -E "Nova\.(Server|MacAgent)|NovaMenuBar" | grep -v grep || echo "(none running)"
+  echo "=== Listening Ports ==="
+  lsof -nP -iTCP:5059,5065 -sTCP:LISTEN 2>/dev/null || echo "(ports 5059 & 5065 free)"
+}
+
+case "$MODE" in
+  stop|down)
+    echo "Stopping Nova Server, MacAgent, and MenuBar..."
+    stop_all
+    echo "All 3 Nova processes stopped."
+    exit 0
+    ;;
+  status)
+    show_status
+    exit 0
+    ;;
+  logs)
+    mkdir -p "$LOG_DIR"
+    touch "$LOG_DIR/server.log" "$LOG_DIR/macagent.log"
+    tail -n 40 -f "$LOG_DIR/server.log" "$LOG_DIR/macagent.log"
+    exit 0
+    ;;
+  start|--build|restart)
+    ;;
+  *)
+    echo "Usage: $(basename "$0") [start|--build|stop|status|logs]"
+    exit 1
+    ;;
+esac
+
+# Load GEMINI_API_KEY from ~/.zshrc if not already in environment.
+if [[ -z "${GEMINI_API_KEY:-}" && -f "$HOME/.zshrc" ]]; then
+  set +u
+  source "$HOME/.zshrc" >/dev/null 2>&1 || true
+  set -u
+fi
+
+if [[ -z "${GEMINI_API_KEY:-}" ]]; then
+  echo "Error: GEMINI_API_KEY is not set (checked current shell and ~/.zshrc)." >&2
+  echo "Add: export GEMINI_API_KEY=\"your-key\" to ~/.zshrc and re-run." >&2
+  exit 1
+fi
+
+needs_dotnet_build() {
+  local target_dll="$1"
+  shift
+  [[ "$MODE" == "--build" ]] && return 0
+  [[ ! -f "$target_dll" ]] && return 0
+  local newer
+  newer="$(find "$@" \( -name "*.cs" -o -name "*.csproj" -o -name "*.swift" \) -newer "$target_dll" -not -path "*/bin/*" -not -path "*/obj/*" -print -quit 2>/dev/null || true)"
+  [[ -n "$newer" ]]
+}
+
+if needs_dotnet_build "$SERVER_DLL" "$ROOT/Nova.Core" "$ROOT/Nova.Server" || \
+   needs_dotnet_build "$AGENT_DLL"  "$ROOT/Nova.Core" "$ROOT/Nova.MacAgent"; then
+  echo "Building Nova.Server & Nova.MacAgent (source changes detected)..."
+  (
+    cd "$ROOT"
+    dotnet build Nova.Server/Nova.Server.csproj --no-restore -v quiet --nologo || dotnet build Nova.Server/Nova.Server.csproj -v quiet --nologo
+    dotnet build Nova.MacAgent/Nova.MacAgent.csproj --no-restore -v quiet --nologo || dotnet build Nova.MacAgent/Nova.MacAgent.csproj -v quiet --nologo
+  )
+fi
+
+mkdir -p "$LOG_DIR"
+stop_all
+
+# 1. Launch Nova.Server with Gemini 3.5 Flash (bind 0.0.0.0 so iPhone on same Wi-Fi can reach it too)
+(
+  cd "$ROOT/Nova.Server"
+  export ASPNETCORE_ENVIRONMENT="Development"
+  export ASPNETCORE_URLS="${NOVA_LISTEN_URLS:-http://0.0.0.0:5059}"
+  export GEMINI_API_KEY="$GEMINI_API_KEY"
+  export Model__BaseUrl="${Model__BaseUrl:-https://generativelanguage.googleapis.com/v1beta/openai}"
+  export Model__Model="${Model__Model:-gemini-3.5-flash}"
+  export Model__ReasoningEffort="${Model__ReasoningEffort:-low}"
+  export Model__MaxTokens="${Model__MaxTokens:-4096}"
+  nohup dotnet "$SERVER_DLL" </dev/null >"$LOG_DIR/server.log" 2>&1 &!
+)
+
+# Wait for Nova.Server to accept connections (typically < 1s)
+server_ready=0
+for _ in {1..50}; do
+  if curl -sSf "$SERVER_URL/doctor" >/dev/null 2>&1; then
+    server_ready=1
+    break
+  fi
+  sleep 0.2
+done
+
+if [[ "$server_ready" -ne 1 ]]; then
+  echo "Nova.Server failed to start within 10s. Recent log:" >&2
+  tail -n 30 "$LOG_DIR/server.log" >&2
+  exit 1
+fi
+
+# 2. Launch Nova.MacAgent
+(
+  cd "$ROOT/Nova.MacAgent"
+  export NOVA_SERVER_URL="$SERVER_URL"
+  nohup dotnet "$AGENT_DLL" </dev/null >"$LOG_DIR/macagent.log" 2>&1 &!
+)
+
+# Wait briefly for MacAgent to register with Nova.Server (typically < 1s)
+agent_ready=0
+for _ in {1..30}; do
+  if curl -sS "$SERVER_URL/doctor" 2>/dev/null | grep -q '"macAgentConnected":true'; then
+    agent_ready=1
+    break
+  fi
+  sleep 0.2
+done
+
+# 3. Launch native Nova.app menu-bar voice client (skips Swift compile unless source changed)
+if [[ "$MODE" == "--build" ]]; then
+  rm -f "$ROOT/.local/Nova.app/Contents/MacOS/NovaMenuBar"
+fi
+"$ROOT/scripts/nova-menubar" >/dev/null
+
+# Print concise live summary
+ACTIVE_NAME="$(curl -sS "$SERVER_URL/assistant/profile" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name","Nova"))' 2>/dev/null || echo "Nova")"
+LAN_HOST="$(scutil --get LocalHostName 2>/dev/null || hostname -s)"
+LAN_IP="$(ifconfig en0 2>/dev/null | awk '/inet /{print $2; exit}' || true)"
+echo "Nova is up!"
+echo "  1. Server:   OK ($SERVER_URL | LAN: http://${LAN_HOST}.local:5059${LAN_IP:+ / http://${LAN_IP}:5059})"
+echo "  2. MacAgent: $([[ "$agent_ready" -eq 1 ]] && echo "CONNECTED (ws://127.0.0.1:5065/ws)" || echo "STARTING (check .local/logs/macagent.log)")"
+echo "  3. MenuBar:  RUNNING (active name: $ACTIVE_NAME | hotkey: Option+Space)"
+echo "  Logs:        $LOG_DIR/{server,macagent}.log"
+echo "  Stop all:    nova down   (or ./scripts/nova-up stop)"

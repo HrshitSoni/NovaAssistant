@@ -1,0 +1,323 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+NOVA_URL="${NOVA_URL:-http://localhost:5059}"
+
+if [ $# -eq 0 ]; then
+  echo "Usage: nova up [--build|status|logs] | nova down | nova <goal> [-y] | nova stop | nova quit | nova doctor | nova runs [id] | nova recipes | nova memory | nova context [clear] | nova contacts [sync|import <csv>|search <name>]"
+  exit 1
+fi
+
+SCRIPT_DIR="$(python3 -c 'import os,sys; print(os.path.dirname(os.path.realpath(sys.argv[1])))' "$0")"
+
+case "$1" in
+  up)
+    shift
+    exec "$SCRIPT_DIR/nova-up" "$@"
+    ;;
+  down)
+    exec "$SCRIPT_DIR/nova-up" stop
+    ;;
+  stop|quit)
+    curl -sS -X POST "$NOVA_URL/agent/stop" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print(d.get('message') or d)
+"
+    ;;
+  doctor)
+    json=$(curl -sS --fail "$NOVA_URL/doctor" 2>/dev/null) || {
+      echo "Stopped: Nova Server is not reachable at $NOVA_URL."
+      echo "Next: Start it with: dotnet run --project Nova.Server --launch-profile http"
+      exit 1
+    }
+    python3 - "$json" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+print(f"Server:    {'OK' if d.get('serverReachable') else 'DOWN'} ({d.get('serverBuild', 'unknown')})")
+print(f"Listen:    {', '.join(d.get('listenUrls', []))} (port agreement: {d.get('portAgreement')})")
+print(f"MacAgent:  {'CONNECTED' if d.get('macAgentConnected') else 'OFFLINE'} (target: {d.get('macAgentUrl')})")
+m = d.get('model', {})
+vis = f" | vision: {m.get('visionModel')}" if m.get('visionModel') else ""
+print(f"Model:     {m.get('baseUrl')} / {m.get('model')}{vis} (key: {m.get('keySource')})")
+r = d.get('recipes', {})
+print(f"Recipes:   {r.get('active', 0)} active, {r.get('draft', 0)} draft")
+p = d.get('permissions', {})
+print(f"Perm AX:   {p.get('accessibility', {}).get('state')} - {p.get('accessibility', {}).get('message')}")
+print(f"Perm Scr:  {p.get('screenRecording', {}).get('state')} - {p.get('screenRecording', {}).get('message')}")
+print(f"Perm BT:   {p.get('bluetooth', {}).get('state')} - {p.get('bluetooth', {}).get('message')}")
+wdom = d.get('webDom', {})
+if wdom:
+    print(f"Web DOM:   {wdom.get('state')} - {wdom.get('message')}")
+for k, v in p.get('automation', {}).items():
+    print(f"Perm Auto: {k} -> {v.get('state')} - {v.get('message')}")
+for w in d.get('warnings', []):
+    print(f"Warning:   {w}")
+for i in d.get('issues', []):
+    print(f"Issue:     {i}")
+sys.exit(0 if d.get('ok') else 1)
+PY
+    ;;
+  runs)
+    if [ $# -ge 2 ]; then
+      curl -sS "$NOVA_URL/runs/$2" | python3 -m json.tool
+    else
+      curl -sS "$NOVA_URL/runs" | python3 -c "
+import json, sys
+for r in json.load(sys.stdin):
+    print(f\"{r['id']}  {r['status']:<20} {r['path']:<7} {r['goal']} -> {r['summary']}\")
+"
+    fi
+    ;;
+  recipes)
+    curl -sS "$NOVA_URL/recipes" | python3 -c "
+import json, sys
+for r in json.load(sys.stdin):
+    tag = 'DRAFT ' if r.get('draft') else 'ACTIVE'
+    print(f\"{tag}  {r['id']:<22} risk={r['risk']:<12} rate={r['successRate']:.0%}  {r['title']}\")
+"
+    ;;
+  memory)
+    curl -sS "$NOVA_URL/memory" | python3 -c "
+import json, sys
+items = json.load(sys.stdin)
+if not items: print('(no saved memory)')
+for m in items:
+    print(f\"{m['key']} = {m['value']} ({m['category']})\")
+"
+    ;;
+  context)
+    if [ "${2:-}" = "clear" ]; then
+      curl -sS -X DELETE "$NOVA_URL/context" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print('Cleared recent context window.' if d.get('cleared') else d)
+"
+    else
+      curl -sS "$NOVA_URL/context" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+entries = d.get('entries', [])
+print(f\"Context window: {d.get('count', 0)}/{d.get('maxCommands', 10)} commands (last {d.get('windowMinutes', 5)} min)\")
+if not entries:
+    print('(empty — no commands in the last 5 minutes)')
+for i, e in enumerate(entries, 1):
+    age = e.get('ageSeconds', 0)
+    age_s = f'{age}s ago' if age < 60 else f'{age//60}m{age%60:02d}s ago'
+    extras = []
+    if e.get('activeApp'): extras.append('app=' + e['activeApp'])
+    if e.get('activeContact'): extras.append('contact=' + e['activeContact'])
+    if e.get('activeUrl'): extras.append('url=' + e['activeUrl'])
+    meta = (' [' + ' | '.join(extras) + ']') if extras else ''
+    reply = (e.get('reply') or '').replace('\n', ' ')[:120]
+    print(f\"{i:>2}. ({age_s}, {e.get('channel','text')}) {e.get('goal','')}{meta}\")
+    if reply:
+        print(f\"    -> {reply}\")
+"
+    fi
+    ;;
+  contacts)
+    sub="${2:-list}"
+    case "$sub" in
+      sync)
+        curl -sS -X POST "$NOVA_URL/contacts/sync" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print(d.get('message') or d.get('error') or d)
+"
+        ;;
+      import)
+        csv_path="${3:-}"
+        if [ -z "$csv_path" ] || [ ! -f "$csv_path" ]; then
+          echo "Usage: nova contacts import /path/to/contacts.csv"
+          exit 1
+        fi
+        python3 - "$NOVA_URL" "$csv_path" <<'PY'
+import json, sys, urllib.request
+url, path = sys.argv[1], sys.argv[2]
+with open(path, "r", encoding="utf-8", errors="replace") as f:
+    csv_text = f.read()
+req = urllib.request.Request(f"{url}/contacts/import-google-csv", data=json.dumps({"csv": csv_text}).encode(), headers={"Content-Type": "application/json"}, method="POST")
+with urllib.request.urlopen(req, timeout=30) as r:
+    d = json.loads(r.read().decode())
+print(d.get("message") or d.get("error") or d)
+PY
+        ;;
+      search)
+        q="${3:-}"
+        python3 - "$NOVA_URL" "$q" <<'PY'
+import json, sys, urllib.parse, urllib.request
+url, q = sys.argv[1], sys.argv[2]
+with urllib.request.urlopen(f"{url}/contacts?q={urllib.parse.quote(q)}", timeout=15) as r:
+    d = json.loads(r.read().decode())
+res = d.get("resolution", {})
+print(f"Synced: {d.get('count', 0)} | Result: {res.get('kind')} — {res.get('message')}")
+for c in res.get("candidates", []):
+    print(f"  - {c.get('name')} | phones={c.get('phones')} | emails={c.get('emails')}")
+PY
+        ;;
+      *)
+        curl -sS "$NOVA_URL/contacts" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print(f\"Synced contacts: {d.get('count', 0)} (source: {d.get('source') or 'none'})\")
+for c in d.get('sample', []):
+    print(f\"  - {c.get('name')} (phones={c.get('phones')}, emails={c.get('emails')})\")
+if d.get('count', 0) == 0:
+    print(\"Run 'nova contacts sync' (macOS/Gmail Contacts) or 'nova contacts import <google.csv>'\")
+"
+        ;;
+    esac
+    ;;
+  *)
+    confirm=false
+    session=""
+    args=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -y|--confirm) confirm=true ;;
+        -s|--session) shift; session="${1:-}" ;;
+        *) args+=("$1") ;;
+      esac
+      shift
+    done
+    goal="${args[*]}"
+    python3 - "$NOVA_URL" "$goal" "$confirm" "$session" <<'PY'
+import json, os, sys, time, urllib.request
+
+nova_url, goal, confirm_str, session = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+confirm = (confirm_str == "true")
+pending_file = "/tmp/nova-pending-session"
+
+# Because this Python script is fed via a heredoc on stdin, sys.stdin is a pipe, NOT the TTY.
+# Open /dev/tty directly when stdout is an interactive terminal so prompts stay inline.
+tty_in = None
+if os.isatty(1):
+    try:
+        tty_in = open("/dev/tty", "r")
+    except OSError:
+        tty_in = None
+interactive = tty_in is not None
+
+def load_pending_session():
+    try:
+        if os.path.exists(pending_file):
+            with open(pending_file, "r") as f:
+                info = json.load(f)
+            if time.time() - info.get("ts", 0) <= 300 and info.get("sessionId"):
+                return info["sessionId"]
+    except Exception:
+        pass
+    return ""
+
+def save_pending_session(sid):
+    try:
+        with open(pending_file, "w") as f:
+            json.dump({"sessionId": sid, "ts": time.time()}, f)
+    except Exception:
+        pass
+
+def clear_pending_session():
+    try:
+        if os.path.exists(pending_file):
+            os.remove(pending_file)
+    except Exception:
+        pass
+
+# If the user ran a separate follow-up command like `nova yes` or `nova 1` right after a prompt,
+# automatically attach the pending session id so Nova resumes the exact pending task.
+if not session:
+    low = goal.strip().lower()
+    short_reply = low in ("yes", "y", "yeah", "yep", "ok", "okay", "confirm", "proceed", "no", "n", "cancel", "abort", "stop") or low.isdigit()
+    if short_reply:
+        session = load_pending_session()
+
+try:
+    while True:
+        payload = json.dumps({"goal": goal, "confirm": confirm, "sessionId": session, "inputChannel": "text", "clientStopsRecording": True}).encode("utf-8")
+        req = urllib.request.Request(f"{nova_url}/agent", data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=300) as resp:
+                d = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", errors="replace").strip()
+            try:
+                d = json.loads(raw) if raw else {}
+            except Exception:
+                first_line = raw.splitlines()[0] if raw else f"HTTP {e.code} (empty body)"
+                print(f"Stopped: Nova Server returned HTTP {e.code}: {first_line}")
+                sys.exit(1)
+            if not d:
+                print(f"Stopped: Nova Server returned HTTP {e.code} with an empty response.")
+                sys.exit(1)
+        except Exception as e:
+            print(f"Stopped: could not reach Nova Server at {nova_url} ({e}).")
+            sys.exit(1)
+
+        session = d.get("sessionId") or session
+        status = d.get("status", "-")
+        sid = f" session={session}" if session else ""
+        if os.environ.get("NOVA_DEBUG", "").strip() in ("1", "true", "yes"):
+            print(f"[{d.get('runId', '-')}{sid}] {d.get('path', '-')} | {status} | verified={d.get('verified', False)}")
+
+        if status in ("NeedsConfirmation", "NeedsArguments", "NeedsClarification"):
+            save_pending_session(session)
+            prompt_text = d.get("prompt") or d.get("message") or "Please provide input:"
+            print(prompt_text)
+            if interactive:
+                try:
+                    sys.stdout.write("> ")
+                    sys.stdout.flush()
+                    line = tty_in.readline()
+                    if not line:
+                        print("\nCancelled.")
+                        sys.exit(1)
+                    reply = line.strip()
+                except KeyboardInterrupt:
+                    print("\nCancelled.")
+                    sys.exit(1)
+                if not reply:
+                    print("Cancelled.")
+                    clear_pending_session()
+                    sys.exit(1)
+                goal = reply
+                confirm = False
+                continue
+            else:
+                print(f"(Run `nova \"yes\"` or `nova -s {session} \"<reply>\"` to continue.)")
+                sys.exit(1)
+
+        clear_pending_session()
+        reply_out = d.get("message") or d.get("summary") or d.get("error") or ""
+        print(reply_out, flush=True)
+        if d.get("videoConfirmationPath"):
+            print(f"Video confirmation saved: {d['videoConfirmationPath']}", flush=True)
+
+        if d.get("videoRecordingPending") and d.get("runId"):
+            run_id = d["runId"]
+            sys.stdout.flush()
+            try:
+                stop_req = urllib.request.Request(f"{nova_url}/runs/{run_id}/stop-recording", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+                with urllib.request.urlopen(stop_req, timeout=90) as sresp:
+                    sd = json.loads(sresp.read().decode("utf-8"))
+                if sd.get("path"):
+                    dur = sd.get("durationSeconds")
+                    dur_note = f" ({dur}s)" if dur else ""
+                    print(f"Video confirmation saved: {sd['path']}{dur_note}", flush=True)
+            except KeyboardInterrupt:
+                try:
+                    stop_req = urllib.request.Request(f"{nova_url}/runs/{run_id}/stop-recording", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+                    urllib.request.urlopen(stop_req, timeout=15).read()
+                except Exception:
+                    pass
+                print("\nVideo confirmation stopped early.", flush=True)
+            except Exception as e:
+                print(f"Warning: could not finalize video confirmation ({e}).", flush=True)
+
+        sys.exit(0 if d.get("success") else 1)
+finally:
+    if tty_in is not None:
+        tty_in.close()
+PY
+    ;;
+esac

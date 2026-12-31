@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "notes.create",
+  "title": "Create a note",
+  "app": "Notes",
+  "risk": "reversible",
+  "unverifiable": true,
+  "params": [
+    { "name": "body", "type": "string", "required": true },
+    { "name": "title", "type": "string", "required": false, "default": "" }
+  ],
+  "steps": [
+    {
+      "id": "create",
+      "mechanism": "applescript",
+      "op": "run",
+      "idempotent": false,
+      "permission": "automation",
+      "target": "com.apple.Notes",
+      "args": {
+        "script": "set noteTitle to \"{{title}}\"\nset noteBody to \"{{body}}\"\nif noteTitle is \"\" then\n  if (count of characters of noteBody) > 60 then\n    set noteTitle to text 1 thru 60 of noteBody\n  else\n    set noteTitle to noteBody\n  end if\nend if\ntell application \"Notes\" to make new note with properties {name:noteTitle, body:noteBody}"
+      },
+      "timeoutSeconds": 15
+    }
+  ],
+  "post": [],
+  "stats": { "runs": 0, "successes": 0 }
+}

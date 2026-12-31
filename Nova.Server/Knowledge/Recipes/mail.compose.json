@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "mail.compose",
+  "title": "Compose an email",
+  "app": "Mail",
+  "risk": "safe",
+  "params": [
+    { "name": "to", "type": "string", "required": true },
+    { "name": "subject", "type": "string", "required": false, "default": "" }
+  ],
+  "steps": [
+    {
+      "id": "compose",
+      "mechanism": "url",
+      "op": "open",
+      "idempotent": false,
+      "args": { "url": "mailto:{{to}}?subject={{subject}}" },
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [
+    { "check": "window_title_contains", "args": { "app": "Mail", "expected": "{{subject}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

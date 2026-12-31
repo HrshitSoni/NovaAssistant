@@ -1,0 +1,14 @@
+# Safe, repeatable benchmark goals (no sends, no purchases, no irreversible actions).
+calculate 12*8-9+223
+what is 847 times 39
+set the volume to 30 percent
+copy bench check to the clipboard
+convert 72 fahrenheit to celsius
+solve 2x + 7 = 19
+what is my favorite color
+open wikipedia.org
+go back
+open news.ycombinator.com and list the top three stories
+open wikipedia.org and search for Ada Lovelace
+open youtube and search for laavan song
+turn on bluetooth, set the volume to 25 percent, and copy compound done to the clipboard

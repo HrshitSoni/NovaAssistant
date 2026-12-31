@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "draft.email",
+  "title": "Draft an email (generates subject and body, opens draft in Mail if recipient given, never sends)",
+  "app": "Mail",
+  "risk": "safe",
+  "params": [
+    { "name": "topic", "type": "string", "required": true, "grounded": false },
+    { "name": "to", "type": "string", "required": false, "default": "" },
+    { "name": "subject", "type": "string", "required": false, "default": "" },
+    { "name": "tone", "type": "string", "required": false, "default": "clear and professional", "grounded": false }
+  ],
+  "steps": [
+    {
+      "id": "draft",
+      "mechanism": "draft",
+      "op": "email",
+      "output": "draftText",
+      "args": {
+        "to": "{{to}}",
+        "subject": "{{subject}}",
+        "topic": "{{topic}}",
+        "tone": "{{tone}}"
+      },
+      "timeoutSeconds": 30
+    }
+  ],
+  "post": [
+    { "check": "not_empty", "args": { "text": "{{draftText}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

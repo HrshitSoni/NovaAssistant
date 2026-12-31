@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "bluetooth.off",
+  "title": "Turn Bluetooth off",
+  "app": "",
+  "risk": "reversible",
+  "params": [],
+  "steps": [
+    {
+      "id": "power",
+      "mechanism": "device",
+      "op": "computer.bluetooth",
+      "args": { "action": "power_off" },
+      "timeoutSeconds": 20
+    }
+  ],
+  "post": [
+    { "check": "bluetooth_power", "args": { "state": "off" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

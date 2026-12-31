@@ -54,10 +54,17 @@ public class MacAccessibilityActionInvoker
             arguments,
             "role");
 
+        AddArgument(process, arguments, "app");
+        AddArgument(process, arguments, "titleEquals");
         AddArgument(
             process,
             arguments,
             "titleContains");
+
+        AddArgument(
+            process,
+            arguments,
+            "nameContains");
 
         AddArgument(
             process,
@@ -78,6 +85,11 @@ public class MacAccessibilityActionInvoker
             process,
             arguments,
             "maxDepth");
+
+        AddArgument(
+            process,
+            arguments,
+            "allowClickFallback");
 
         try
         {

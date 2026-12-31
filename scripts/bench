@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Reproducible reliability benchmark.
+#   scripts/bench [goals-file]        run every goal once, print a summary
+# Goals file: one request per line; blank lines and lines starting with # are ignored.
+# Output: success rate, verified rate, median/p90 seconds, model-free share, JSON in .local/bench/.
+set -euo pipefail
+
+NOVA_URL="${NOVA_URL:-http://localhost:5059}"
+GOALS="${1:-$(dirname "$0")/bench_goals.txt}"
+OUT_DIR="$(dirname "$0")/../.local/bench"
+mkdir -p "$OUT_DIR"
+
+python3 - "$NOVA_URL" "$GOALS" "$OUT_DIR" <<'PY'
+import json, sys, time, statistics, urllib.request, datetime
+
+url, goals_file, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+goals = [l.strip() for l in open(goals_file) if l.strip() and not l.startswith("#")]
+rows = []
+for goal in goals:
+    payload = json.dumps({"goal": goal, "confirm": False}).encode()
+    req = urllib.request.Request(f"{url}/agent", data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    start = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            d = json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        d = json.loads(e.read().decode())
+    except Exception as e:
+        d = {"status": "Unreachable", "success": False, "verified": False, "path": "-", "message": str(e)}
+    secs = round(time.time() - start, 1)
+    row = {"goal": goal, "status": d.get("status"), "success": bool(d.get("success")),
+           "verified": bool(d.get("verified")), "path": d.get("path"), "seconds": secs,
+           "runId": d.get("runId")}
+    rows.append(row)
+    print(f"{'PASS' if row['verified'] else 'FAIL':<5} {secs:>6}s {str(row['path']):<7} {row['status']:<20} {goal}")
+
+n = len(rows) or 1
+times = sorted(r["seconds"] for r in rows) or [0]
+summary = {
+    "total": len(rows),
+    "successRate": round(sum(r["success"] for r in rows) / n, 3),
+    "verifiedRate": round(sum(r["verified"] for r in rows) / n, 3),
+    "medianSeconds": statistics.median(times),
+    "p90Seconds": times[min(len(times) - 1, int(len(times) * 0.9))],
+    "recipeOrMemoryShare": round(sum(r["path"] in ("recipe", "plan", "memory") for r in rows) / n, 3),
+}
+print("\n" + json.dumps(summary, indent=2))
+stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+with open(f"{out_dir}/bench_{stamp}.json", "w") as f:
+    json.dump({"summary": summary, "rows": rows}, f, indent=2)
+print(f"Saved .local/bench/bench_{stamp}.json")
+PY

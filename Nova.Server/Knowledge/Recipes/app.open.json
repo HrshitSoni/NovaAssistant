@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "app.open",
+  "title": "Open an app",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "app", "type": "string", "required": true }
+  ],
+  "pre": [
+    { "check": "app_installed", "args": { "app": "{{app}}" } }
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "mechanism": "cli",
+      "args": { "file": "/usr/bin/open", "args": "-a|{{app}}" },
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [
+    { "check": "app_foreground", "args": { "app": "{{app}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

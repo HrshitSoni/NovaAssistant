@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "reason.solve",
+  "title": "Solve math, unit conversions, date math, logic/coding problems, or write concise summaries and explanations directly",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "problem", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "solve",
+      "mechanism": "reason",
+      "op": "solve",
+      "output": "answer",
+      "args": { "problem": "{{problem}}" },
+      "timeoutSeconds": 30
+    }
+  ],
+  "post": [
+    { "check": "not_empty", "args": { "text": "{{answer}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

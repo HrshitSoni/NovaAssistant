@@ -21,4 +21,12 @@ public class MacAccessibilityElement
     public bool Selected { get; set; }
 
     public List<string> Actions { get; set; } = new();
+
+    public int X { get; set; }
+
+    public int Y { get; set; }
+
+    public int Width { get; set; }
+
+    public int Height { get; set; }
 }

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "ui.press",
+  "title": "Press a button by name in an app",
+  "app": "",
+  "risk": "reversible",
+  "unverifiable": true,
+  "params": [
+    { "name": "app", "type": "string", "required": true },
+    { "name": "name", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "press",
+      "mechanism": "ax",
+      "op": "press",
+      "idempotent": false,
+      "args": {
+        "app": "{{app}}",
+        "role": "AXButton",
+        "nameContains": "{{name}}",
+        "maxDepth": "12"
+      },
+      "timeoutSeconds": 20
+    }
+  ],
+  "post": [],
+  "stats": { "runs": 0, "successes": 0 }
+}

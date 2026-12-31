@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "web.search",
+  "title": "Search the web",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "query", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "search",
+      "mechanism": "url",
+      "op": "open",
+      "idempotent": false,
+      "args": { "url": "https://www.google.com/search?q={{query}}" },
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [
+    { "check": "page_loaded", "args": { "url": "https://www.google.com/search?q={{query}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

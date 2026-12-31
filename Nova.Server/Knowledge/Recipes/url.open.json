@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "url.open",
+  "title": "Open a URL",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "url", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "open",
+      "mechanism": "url",
+      "op": "open",
+      "idempotent": false,
+      "args": { "url": "{{url}}" },
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [
+    { "check": "page_loaded", "args": { "url": "{{url}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "music.toggle",
+  "title": "Play or pause Music",
+  "app": "Music",
+  "risk": "safe",
+  "unverifiable": true,
+  "params": [],
+  "steps": [
+    {
+      "id": "toggle",
+      "mechanism": "applescript",
+      "op": "run",
+      "idempotent": false,
+      "permission": "automation",
+      "target": "com.apple.Music",
+      "args": { "script": "tell application \"Music\" to playpause" },
+      "timeoutSeconds": 15
+    }
+  ],
+  "post": [],
+  "stats": { "runs": 0, "successes": 0 }
+}

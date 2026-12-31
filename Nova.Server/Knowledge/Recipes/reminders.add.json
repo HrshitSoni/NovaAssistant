@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "reminders.add",
+  "title": "Add a reminder",
+  "app": "Reminders",
+  "risk": "reversible",
+  "unverifiable": true,
+  "params": [
+    { "name": "title", "type": "string", "required": true }
+  ],
+  "steps": [
+    {
+      "id": "add",
+      "mechanism": "applescript",
+      "op": "run",
+      "idempotent": false,
+      "permission": "automation",
+      "target": "com.apple.reminders",
+      "args": {
+        "script": "tell application \"Reminders\" to make new reminder with properties {name:\"{{title}}\"}"
+      },
+      "timeoutSeconds": 15
+    }
+  ],
+  "post": [],
+  "stats": { "runs": 0, "successes": 0 }
+}

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "draft.message",
+  "title": "Draft a text/chat message (copies ready-to-paste draft to clipboard, never sends)",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "topic", "type": "string", "required": true, "grounded": false },
+    { "name": "recipient", "type": "string", "required": false, "default": "" },
+    { "name": "tone", "type": "string", "required": false, "default": "natural and concise", "grounded": false },
+    { "name": "channel", "type": "string", "required": false, "default": "", "grounded": false }
+  ],
+  "steps": [
+    {
+      "id": "draft",
+      "mechanism": "draft",
+      "op": "message",
+      "output": "draftText",
+      "args": {
+        "recipient": "{{recipient}}",
+        "topic": "{{topic}}",
+        "tone": "{{tone}}",
+        "channel": "{{channel}}"
+      },
+      "timeoutSeconds": 30
+    }
+  ],
+  "post": [
+    { "check": "not_empty", "args": { "text": "{{draftText}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

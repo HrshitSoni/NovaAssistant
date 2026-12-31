@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "system.volume",
+  "title": "Set the output volume",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "level", "type": "number", "required": false, "default": "50" }
+  ],
+  "steps": [
+    {
+      "id": "volume",
+      "mechanism": "applescript",
+      "op": "run",
+      "args": { "script": "set volume output volume {{level}}" },
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [
+    { "check": "volume_equals", "args": { "level": "{{level}}" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

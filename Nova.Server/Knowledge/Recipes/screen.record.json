@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "screen.record",
+  "title": "Record the screen to a video file",
+  "app": "",
+  "risk": "safe",
+  "params": [
+    { "name": "duration", "type": "number", "required": false, "default": "10" },
+    { "name": "path", "type": "string", "required": false, "default": "" }
+  ],
+  "steps": [
+    {
+      "id": "record",
+      "mechanism": "device",
+      "op": "mac.record_screen",
+      "output": "result",
+      "permission": "screen-recording",
+      "args": { "duration": "{{duration}}", "path": "{{path}}" },
+      "timeoutSeconds": 320
+    }
+  ],
+  "post": [
+    { "check": "text_contains", "args": { "text": "{{result}}", "expected": "\"success\":true" } }
+  ],
+  "stats": { "runs": 0, "successes": 0 }
+}

@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Compiles (if needed) and launches the native macOS Nova.app menu-bar voice assistant
+# with a real Info.plist for Microphone & Speech Recognition TCC permissions.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SRC="$ROOT/Nova.MenuBar/nova_menubar.swift"
+APP_DIR="$ROOT/.local/Nova.app"
+MACOS_DIR="$APP_DIR/Contents/MacOS"
+BIN="$MACOS_DIR/NovaMenuBar"
+PLIST="$APP_DIR/Contents/Info.plist"
+
+mkdir -p "$MACOS_DIR"
+
+cat > "$PLIST" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>NovaMenuBar</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.novaassistant.menubar</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Nova</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>2.0</string>
+    <key>CFBundleVersion</key>
+    <string>2</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Nova uses your microphone for voice commands (Option+Space and optional Hey Nova wake word).</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Nova uses on-device speech recognition to detect the Hey Nova wake word and show live voice transcripts.</string>
+    <key>NSContactsUsageDescription</key>
+    <string>Nova syncs your contacts locally so it can verify recipients in code before opening or messaging chats.</string>
+</dict>
+</plist>
+EOF
+
+if [ ! -x "$BIN" ] || [ "$SRC" -nt "$BIN" ]; then
+  echo "Building Nova.app voice menu-bar client..."
+  swiftc -O "$SRC" \
+    -framework AppKit \
+    -framework SwiftUI \
+    -framework Speech \
+    -framework AVFoundation \
+    -framework Carbon \
+    -framework Contacts \
+    -o "$BIN"
+
+  # Prefer a persistent local Code Signing certificate ("Nova Local Dev" or Apple Development)
+  # so macOS TCC remembers Microphone, Speech, and Contacts permissions across rebuilds!
+  SIGN_ID="${NOVA_CODESIGN_IDENTITY:-}"
+  if [ -z "$SIGN_ID" ]; then
+    if security find-identity -v -p codesigning 2>/dev/null | grep -q '"Nova Local Dev"'; then
+      SIGN_ID="Nova Local Dev"
+    else
+      SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development:/{print $2; exit}')"
+    fi
+  fi
+
+  if [ -n "$SIGN_ID" ]; then
+    echo "Signing Nova.app with persistent identity: $SIGN_ID"
+    codesign --force --deep --sign "$SIGN_ID" --identifier "com.novaassistant.menubar" "$APP_DIR"
+  else
+    echo "Signing Nova.app ad-hoc (create a self-signed 'Nova Local Dev' cert in Keychain Access to keep permissions across rebuilds)."
+    codesign --force --sign - --identifier "com.novaassistant.menubar" "$APP_DIR" >/dev/null 2>&1 || true
+  fi
+fi
+
+# Stop any prior instance so the newly built bundle runs cleanly.
+pkill -x NovaMenuBar >/dev/null 2>&1 || true
+sleep 0.2
+
+echo "Launching Nova menu-bar app (Hotkey: Option+Space | Menu bar: ✦ Nova)..."
+open "$APP_DIR"

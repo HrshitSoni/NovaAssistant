@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "system.notification",
+  "title": "Show a notification",
+  "app": "",
+  "risk": "safe",
+  "unverifiable": true,
+  "params": [
+    { "name": "text", "type": "string", "required": true },
+    { "name": "title", "type": "string", "required": false, "default": "Nova" }
+  ],
+  "steps": [
+    {
+      "id": "notify",
+      "mechanism": "applescript",
+      "op": "run",
+      "idempotent": false,
+      "args": { "script": "display notification \"{{text}}\" with title \"{{title}}\"" },
+      "timeoutSeconds": 10
+    }
+  ],
+  "post": [],
+  "stats": { "runs": 0, "successes": 0 }
+}
