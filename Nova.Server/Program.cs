@@ -247,6 +247,7 @@ builder.Services.AddSingleton<
 builder.Services.AddSingleton<DoctorService>();
 builder.Services.AddSingleton<GuideCoachService>();
 builder.Services.AddSingleton<VoiceSynthesisService>();
+builder.Services.AddSingleton<TokenUsageTracker>();
 
 builder.Services.AddSingleton(services => new GenericToolRegistry(
     services.GetRequiredService<Nova.Server.AI.Agent.Engine.IDeviceCommandGateway>(),
@@ -858,6 +859,10 @@ app.MapGet(
     });
 
 app.MapGet(
+    "/usage",
+    (TokenUsageTracker usage) => Results.Ok(usage.GetSummary()));
+
+app.MapGet(
     "/assistant/profile",
     async (IMemoryStore memory, CancellationToken cancellationToken) =>
     {
@@ -912,6 +917,76 @@ app.MapPost(
             : Results.Json(
                 new { success = false, text = string.Empty, engine = result.Engine, model = result.Model, error = result.Error },
                 statusCode: 503);
+    });
+
+// Single-shot voice command pipeline for mobile clients:
+// accepts raw audio once -> transcribes via Gemini on Mac -> executes immediately -> returns transcript + reply.
+app.MapPost(
+    "/voice/command",
+    async (
+        VoiceCommandRequest request,
+        VoiceTranscriptionService voice,
+        AgentRequestHandler handler,
+        VoiceSynthesisService tts,
+        IMemoryStore memory,
+        CancellationToken cancellationToken) =>
+    {
+        if (string.IsNullOrWhiteSpace(request.AudioBase64))
+            return Results.BadRequest(new { success = false, error = "audioBase64 is required." });
+
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(request.AudioBase64);
+        }
+        catch (FormatException)
+        {
+            return Results.BadRequest(new { success = false, error = "audioBase64 is not valid base64." });
+        }
+
+        var assistantName = await AssistantProfile.GetNameAsync(memory, cancellationToken);
+        var stt = await voice.TranscribeWavAsync(bytes, request.Format ?? "wav", cancellationToken, assistantName);
+        var transcript = stt.Success ? stt.Text.Trim() : string.Empty;
+        if (string.IsNullOrWhiteSpace(transcript) && !string.IsNullOrWhiteSpace(request.FallbackText))
+            transcript = VoiceTranscriptionService.CleanTranscript(request.FallbackText, assistantName);
+
+        if (string.IsNullOrWhiteSpace(transcript))
+        {
+            return Results.Ok(new
+            {
+                success = false,
+                status = "EmptyTranscript",
+                transcript = string.Empty,
+                assistantName,
+                message = string.Empty
+            });
+        }
+
+        var agentReq = new NovaAgentRequest
+        {
+            Goal = transcript,
+            SessionId = request.SessionId ?? string.Empty,
+            Confirm = request.Confirm,
+            InputChannel = "voice"
+        };
+        var reply = await handler.HandleAsync(agentReq, cancellationToken);
+        reply.Body["transcript"] = transcript;
+
+        if (request.IncludeAudio &&
+            !string.Equals(reply.Record.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+        {
+            var isPending = reply.Record.Status is "NeedsConfirmation" or "NeedsArguments" or "NeedsClarification";
+            var spokenText = (isPending ? reply.Body.GetValueOrDefault("prompt")?.ToString() : null)
+                             ?? reply.Record.Message;
+            if (!string.IsNullOrWhiteSpace(spokenText))
+            {
+                var audio = await tts.SynthesizeMp3Async(spokenText, request.Voice, cancellationToken: cancellationToken);
+                if (audio.Success && audio.AudioBytes.Length >= 128)
+                    reply.Body["audioBase64"] = Convert.ToBase64String(audio.AudioBytes);
+            }
+        }
+
+        return Results.Json(reply.Body, statusCode: reply.StatusCode);
     });
 
 // =============================================================
@@ -1009,6 +1084,15 @@ public record MemorySetRequest(
 public record VoiceTranscribeRequest(
     string AudioBase64,
     string? Format = "wav");
+
+public record VoiceCommandRequest(
+    string AudioBase64,
+    string? Format = "wav",
+    string? SessionId = null,
+    bool Confirm = false,
+    string? FallbackText = null,
+    bool IncludeAudio = false,
+    string? Voice = null);
 
 public record VoiceSpeakRequest(
     string Text,

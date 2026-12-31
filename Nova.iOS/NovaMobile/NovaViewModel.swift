@@ -88,10 +88,10 @@ final class NovaViewModel: ObservableObject {
     nonisolated(unsafe) private var interruptionObserver: NSObjectProtocol?
     nonisolated(unsafe) private var routeChangeObserver: NSObjectProtocol?
 
-    private let silenceCutoffSeconds: TimeInterval = 0.85
-    private let quickConfirmSilenceSeconds: TimeInterval = 0.45
-    private let launchListenTimeoutSeconds: TimeInterval = 6.0
-    private let confirmationTimeoutSeconds: TimeInterval = 12.0
+    private let silenceCutoffSeconds: TimeInterval = 0.55
+    private let quickConfirmSilenceSeconds: TimeInterval = 0.40
+    private let launchListenTimeoutSeconds: TimeInterval = 5.0
+    private let confirmationTimeoutSeconds: TimeInterval = 10.0
     private let maxCommandSeconds: TimeInterval = 25.0
 
     var isBusy: Bool {
@@ -378,36 +378,101 @@ final class NovaViewModel: ObservableObject {
             assistantName = name
         }
 
+        if res.status == "EmptyTranscript" {
+            liveTranscript = ""
+            resumeWake()
+            return
+        }
+
         let isPending = res.status == "NeedsConfirmation" || res.status == "NeedsArguments" || res.status == "NeedsClarification"
         let display = MobileSpeechPlayer.cleanForDisplay(isPending ? (res.prompt ?? res.message) : res.message)
         replyText = display
-        liveTranscript = ""
+        liveTranscript = res.transcript ?? ""
+        let preloadedMp3 = res.audioBase64.flatMap { Data(base64Encoded: $0) }
 
         if isPending {
             pendingStatus = res.status
             lastConfirmChannel = res.confirmMode
             statusCaption = res.status == "NeedsConfirmation" ? "Confirm to proceed" : "Reply needed"
             autoListenAfterSpeech = true
-            speakReply(display)
+            speakReply(display, preloadedMp3: preloadedMp3)
         } else {
             pendingStatus = nil
             statusCaption = "Ready"
             if res.status != "Cancelled" && !display.isEmpty {
                 autoListenAfterSpeech = false
-                speakReply(display)
+                speakReply(display, preloadedMp3: preloadedMp3)
             } else {
                 resumeWake()
             }
         }
     }
 
-    private func speakReply(_ text: String) {
+    private func speakReply(_ text: String, preloadedMp3: Data? = nil) {
         teardownAudioEngine()
         configureAudioSessionForVoice()
         voiceState = .speaking
         statusCaption = "Speaking..."
         startAnimationTimer()
-        speaker.speak(text, baseUrl: serverUrl)
+        speaker.speak(text, baseUrl: serverUrl, preloadedMp3: preloadedMp3)
+    }
+
+    /// Sends raw captured WAV directly to Nova.Server (/voice/command) so the Mac handles
+    /// Gemini transcription + agent execution in a single fast round-trip (zero on-device iPhone STT lag).
+    private func sendVoiceAudio(_ wavData: Data, fallbackText: String) {
+        guard voiceState != .running else { return }
+
+        isMidRunListening = false
+        deferredResponse = nil
+        teardownAudioEngine()
+        speaker.stop()
+
+        let token = UUID()
+        activeRunToken = token
+        runningGoalText = fallbackText
+        liveTranscript = fallbackText.isEmpty ? "Sent voice to Mac..." : fallbackText
+        voiceState = .running
+        statusCaption = "Working..."
+        startAnimationTimer()
+        startRunningInterruptListener()
+
+        let base = serverUrl
+        let sid = sessionId
+        activeAgentTask = Task {
+            do {
+                let res = try await api.sendVoiceCommand(
+                    baseUrl: base,
+                    wavData: wavData,
+                    sessionId: sid,
+                    confirm: false,
+                    fallbackText: fallbackText.isEmpty ? nil : fallbackText,
+                    includeAudio: false
+                )
+                guard self.activeRunToken == token, !Task.isCancelled else { return }
+                self.activeAgentTask = nil
+                self.runningGoalText = ""
+                self.isConnected = true
+
+                if self.isMidRunListening {
+                    self.deferredResponse = res
+                    self.deferredChannel = "voice"
+                    return
+                }
+                self.teardownAudioEngine()
+                self.applyResponse(res, channel: "voice")
+            } catch {
+                guard self.activeRunToken == token, !Task.isCancelled else { return }
+                self.activeAgentTask = nil
+                self.runningGoalText = ""
+                if !self.isMidRunListening {
+                    self.teardownAudioEngine()
+                    self.isConnected = false
+                    self.replyText = "Couldn't reach \(self.assistantName) at \(base). Check Wi-Fi or tap the status pill to update the URL."
+                    self.statusCaption = "Server unreachable"
+                    self.resumeWake()
+                }
+            }
+        }
     }
 
     private func resumeWake() {
@@ -705,6 +770,9 @@ final class NovaViewModel: ObservableObject {
             return
         }
 
+        // Pure fast PCM audio capture (NO on-device iPhone transcription during capture!):
+        // avoids 1-2s Apple Speech partial lag so VAD stops 0.55s after you finish speaking
+        // and streams the trimmed WAV straight to your Mac in one shot.
         buffer.beginCapture(includePreRoll: includePreRoll)
         voiceState = .capturingCommand
         captureStartedAt = Date()
@@ -718,44 +786,15 @@ final class NovaViewModel: ObservableObject {
             ? "Say stop or a new command..."
             : (pendingStatus != nil ? "Say yes or no..." : "Listening...")
         startAnimationTimer()
-
-        if let recognizer = speechRecognizer, recognizer.isAvailable {
-            let req = SFSpeechAudioBufferRecognitionRequest()
-            req.shouldReportPartialResults = true
-            req.taskHint = pendingStatus != nil ? .confirmation : .search
-            let name = assistantName.isEmpty ? "Nova" : assistantName
-            req.contextualStrings = pendingStatus != nil
-                ? ["Yes", "No", "Cancel", "Go ahead", "Call him", "Send it", "Haan", "Nahi"]
-                : [name, "Hey \(name)", "Hi \(name)"]
-            if useOnDeviceForWake && recognizer.supportsOnDeviceRecognition {
-                req.requiresOnDeviceRecognition = true
-            }
-            recognitionRequest = req
-            buffer.setSpeechRequest(req)
-            recognitionTask = recognizer.recognitionTask(with: req) { [weak self] result, _ in
-                Task { @MainActor in
-                    guard let self, self.voiceState == .capturingCommand else { return }
-                    if let result {
-                        let live = Self.stripWakePhrase(result.bestTranscription.formattedString, assistantName: self.assistantName)
-                        if !live.isEmpty && live != self.lastPartialTranscript {
-                            self.lastPartialTranscript = live
-                            self.liveTranscript = live
-                            self.detectedSpeechInCapture = true
-                            self.lastSpeechActivityAt = Date()
-                        }
-                    }
-                }
-            }
-        }
     }
 
     private func checkCaptureSilence(rawRms: Float, noiseFloor: Float) {
         guard voiceState == .capturingCommand else { return }
         let now = Date()
         let elapsed = now.timeIntervalSince(captureStartedAt)
-        let threshold = max(0.011, noiseFloor * 3.0)
+        let threshold = max(0.010, noiseFloor * 2.4)
 
-        if elapsed > 0.25 && rawRms > threshold {
+        if elapsed > 0.15 && rawRms > threshold {
             consecutiveSpeechTicks += 1
             if consecutiveSpeechTicks >= 2 {
                 detectedSpeechInCapture = true
@@ -766,9 +805,9 @@ final class NovaViewModel: ObservableObject {
         }
 
         let silentFor = now.timeIntervalSince(lastSpeechActivityAt)
-        let isFastConfirm = pendingStatus == "NeedsConfirmation" && Self.isQuickConfirmationReply(lastPartialTranscript)
-        let isFastStop = isMidRunListening && Self.isStopVoicePhrase(lastPartialTranscript, assistantName: assistantName)
-        let cutoff = (isFastConfirm || isFastStop) ? quickConfirmSilenceSeconds : silenceCutoffSeconds
+        let cutoff = (pendingStatus == "NeedsConfirmation" || isMidRunListening)
+            ? quickConfirmSilenceSeconds
+            : silenceCutoffSeconds
 
         if elapsed >= maxCommandSeconds {
             finishCommandCapture(runCaptured: true)
@@ -780,7 +819,7 @@ final class NovaViewModel: ObservableObject {
     }
 
     func finishCommandCapture(runCaptured: Bool) {
-        let appleFallback = Self.stripWakePhrase(lastPartialTranscript, assistantName: assistantName)
+        let trailingFallback = Self.stripWakePhrase(lastPartialTranscript, assistantName: assistantName)
         let wavData = buffer.finishCaptureWav()
         let wasMidRun = isMidRunListening
         teardownAudioEngine()
@@ -795,50 +834,36 @@ final class NovaViewModel: ObservableObject {
             return
         }
 
-        if wasMidRun && !appleFallback.isEmpty && Self.isStopVoicePhrase(appleFallback, assistantName: assistantName) {
-            resolveMidRunInterrupt(appleFallback)
-            return
-        }
-
-        if !wasMidRun && pendingStatus != nil && !appleFallback.isEmpty && Self.isQuickConfirmationReply(appleFallback) {
-            sendGoal(appleFallback, channel: "voice")
-            return
-        }
-
         guard let wav = wavData else {
             if wasMidRun {
-                resolveMidRunInterrupt(appleFallback)
-            } else if !appleFallback.isEmpty {
-                sendGoal(appleFallback, channel: "voice")
+                resolveMidRunInterrupt(trailingFallback)
+            } else if !trailingFallback.isEmpty {
+                sendGoal(trailingFallback, channel: "voice")
             } else {
                 resumeWake()
             }
             return
         }
 
-        let token = UUID()
-        activeTranscribeToken = token
-        voiceState = .transcribing
-        statusCaption = "Understanding..."
-        startAnimationTimer()
-
-        let base = serverUrl
-        transcribeTask = Task {
-            let serverText = await api.transcribeWav(baseUrl: base, wavData: wav)
-            guard self.activeTranscribeToken == token, !Task.isCancelled else { return }
-            let raw = serverText ?? appleFallback
-            let cleaned = Self.stripWakePhrase(raw, assistantName: self.assistantName)
-            if wasMidRun {
+        if wasMidRun {
+            // Mid-run interrupt needs the transcript first to decide stop vs continue vs switch command.
+            let token = UUID()
+            activeTranscribeToken = token
+            voiceState = .transcribing
+            statusCaption = "Listening..."
+            startAnimationTimer()
+            let base = serverUrl
+            transcribeTask = Task {
+                let serverText = await api.transcribeWav(baseUrl: base, wavData: wav)
+                guard self.activeTranscribeToken == token, !Task.isCancelled else { return }
+                let cleaned = Self.stripWakePhrase(serverText ?? trailingFallback, assistantName: self.assistantName)
                 self.resolveMidRunInterrupt(cleaned)
-                return
             }
-            guard !cleaned.isEmpty else {
-                self.liveTranscript = ""
-                self.resumeWake()
-                return
-            }
-            self.sendGoal(cleaned, channel: "voice")
+            return
         }
+
+        // Standard command or confirmation -> send raw trimmed WAV directly to Mac in ONE single shot!
+        sendVoiceAudio(wav, fallbackText: trailingFallback)
     }
 
     private func resolveMidRunInterrupt(_ raw: String) {

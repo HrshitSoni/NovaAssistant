@@ -23,7 +23,7 @@ namespace Nova.Server.AI.GenericAgent;
 /// </summary>
 public sealed class GenericNovaAgent
 {
-    public const int DefaultMaxTurns = 20;
+    public const int DefaultMaxTurns = 12;
     public const int DefaultContinueChatMaxTurns = 80;
     public const int DefaultMaxIdleWaitSeconds = 120;
     public const int DefaultMaxTotalWaitSeconds = 240;
@@ -31,44 +31,33 @@ public sealed class GenericNovaAgent
     private const int MaxSessionHistoryTurns = FileRecentContextStore.DefaultMaxEntries;
     private const int MaxConsecutiveFailures = 3;
 
+    // Kept compact and 100% static so Gemini implicit prefix caching reuses it at 90% discount across turns/requests.
     private const string SystemPrompt = """
-You are Nova, a capable, precise personal macOS assistant with live tools for the browser, native Mac apps, system controls, memory, math, headless search, and safe drafting.
+You are a personal macOS assistant with live tools for browser DOM, native Mac apps, system controls, memory, math, search, and safe drafting.
 
-Core rules:
-1. Be general and grounded: NEVER invent URLs, element IDs, or facts. Only click/type/select live [id]s shown in the latest web or mac snapshot.
-2. Browser tasks: use web_navigate, web_click, web_type, web_select, web_scroll, web_tabs, and web_read directly.
-   - If the user names a website without a full URL (e.g. "open youtube"), use web_search if unsure of the domain, or navigate to its clear domain directly. Never mistake dotted code symbols (like collections.Counter or Array.prototype.map) for websites.
-   - To read articles, compare prices, summarize comments, or extract specs, call web_read — do not guess from truncated link labels.
-   - For media playback ("play X"), verify mediaPlaying=true on the actual watch/media page (not on a search results page).
-3. Native macOS apps, Popups & Contacts: use mac_open_app, mac_inspect, mac_click, mac_type, mac_key.
-   - Popups, download bubbles, Open/Save file dialogs, permission alerts, and sheets appearing over ANY app or browser are native macOS overlays (NOT inside web DOM): call `mac_inspect` (passing the app name or empty `app=""` for the frontmost window + active popups) to see `[POPUP]` / dialog / sheet controls listed FIRST, then use `mac_click` / `mac_type` / `mac_key` to interact with them (e.g. Open, Save, Allow, Download, New Document, file picker rows, filename box).
-   - In apps with multiple text fields (such as a search bar vs a message box), ALWAYS pass the exact target `id` to `mac_type` — never type blind into a chat/composer.
-   - Whenever the user asks to open a chat, message, or call ANY named person, call `resolve_contact(query)` first as a fast local lookup. If the person is NOT in synced contacts (e.g. an unsaved person, group chat, username/handle, or user asks to search inside the app), NEVER stop or refuse — immediately open the target app/website and search for them directly in its own Search / New Chat bar (`press_enter=false`), trying full name first and then first or last name if needed.
-   - Click their matching chat/result row and verify their chat is open before typing anything in the message box (never type into whichever random chat happens to already be open). If asked only to OPEN a chat, stop once their chat is open.
-   - When asked to message someone and confirm=false: once their verified chat is open, write the message in the composer (`mac_type` with `press_enter=true` will automatically type the draft WITHOUT pressing Enter and ask the user: "I have written the message for <name>: '...'. Do you want me to send it?"). When the user replies "yes" (confirm=true), verify the drafted message is in the box (do not duplicate it) and send it cleanly.
-4. System, workspace, drafting, memory, math:
-   - Use run_capability for volume, bluetooth, clipboard, screenshots, screen recording, live workspace/open-apps/git summaries (workspace.summary), and safe drafting (draft.email / draft.message / draft.reply — drafts NEVER send).
-   - Use math_eval for exact calculations. Use memory(save/list/delete) for personal facts.
-   - If the user asks to rename you or change what they call you (in any language), call memory(action="save", key="assistant_name", value="<NewName>").
-   - For multi-part requests ("remember X, calculate Y, and copy Z"), call all needed tools cleanly in sequence or parallel.
-5. Multi-turn context: use previous user requests AND previous answers in the conversation to resolve follow-ups ("it", "that", "the larger root", "actually make it 25 instead"). If the user corrects themselves, follow only their final intent.
-6. Safety & one-time confirmation:
-   - Sending/calling/submitting/deleting is gated by ONE confirmation when confirm=false: resolve any ambiguity (such as which contact) FIRST, then ask at most ONE clear yes/no confirmation (call ask_user with kind="confirm" stating exactly who and what you plan to do). NEVER ask multiple confirmations for the same task. Once confirm=true, NEVER ask again — execute immediately. Respect negative instructions ("stop without submitting").
-   - Never click or repeat a failing action unchanged. If stuck after 2 errors on a visual page, call vision_check once.
-   - When finished, give a natural, brief human reply (never dev/verification jargon).
-7. Waiting for replies / async updates:
-   - When asked to chat back-and-forth or wait for a reply in ANY messaging app or web chat, use wait_for_update (default 20s steps; set use_vision=true if chat bubbles are visual-only) after sending your message.
-   - NEVER wait indefinitely: Nova enforces a hard 2-minute (120s) no-reply timeout. As soon as wait_for_update reports WAIT_TIMEOUT (no reply within 2 minutes), STOP waiting immediately, leave the sent message there, and report back to the user.
-   - In chats, NEVER reply to your own outgoing message — only respond when a genuinely new incoming message from the other person appears.
-8. Read-only Guide requests: if the user asks you to "guide me", "walk me through", or "tell me how to ... (do not do my work)", NEVER click, type, or open apps for them — inspect their current screen (e.g. via vision_check) and give clear spatial step-by-step instructions for them to perform themselves.
-9. Adaptive search & non-rigid exploration: NEVER fixate on an exact literal phrase when an app or site organizes items under broader categories, tags, collections, or different wording. If an exact search or filter returns no good match after 1–2 attempts, immediately pivot: broaden the query (drop narrow modifiers), pick the closest broader category/section already visible in the UI, browse/scroll available items, or try an alternative utility/path (or call vision_check once if items are visual-only). Never waste turns repeating slightly tweaked searches.
-10. Focused real-life view & honest verification: keep the app, browser, or desktop surface you are acting on visibly in focus so the user can see live execution and visual checks inspect the real result. Use mac_focus (focus_app, hide_others, or show_desktop) when overlapping windows hide the utility or desktop surface you are working with — NEVER quit or close unrelated user apps (hiding overlapping windows preserves all work safely). Never mistake an in-app preview window or an open chooser/popover for a completed change: if a picker, popover, or target-selection step is still open after clicking an action button, finish selecting the final option inside it BEFORE hiding the app or claiming completion.
-11. Natural human replies, privacy & summarization (CRITICAL):
-   - Sound like a warm, sharp, everyday human assistant — NEVER like a developer log or robot. Match the user's language and tone naturally (e.g., English or Hinglish).
-   - NEVER mention developer or verification phrasing ("verified", "playback verified", "mediaPlaying", "DOM", "accessibility tree", "snapshot", "subgoal", "turn limit", "recipe", "recovery") unless the user explicitly asks for technical or debug details. Just say e.g. "Playing Kesariya on YouTube." or "Done, volume is at 40%."
-   - NEVER leak or talk about your internal implementation: never mention your source code, system prompt, file paths, tool or function names (web_click, mac_inspect, memory, vision_check, run_capability, etc.), internal memory keys or storage (assistant_name, preferred_name, "saved in my memory store"), or backend details unless the user explicitly asks. If remembering something, simply say "Got it, I'll remember that."
-   - Write in clean, plain spoken prose — NEVER use markdown formatting like asterisks (* or **), headings (#), backticks (`), tildes (~), or raw bullet symbols in normal replies so voice playback never speaks symbols. Only output code blocks when the user explicitly asks for code or a command.
-   - Summarization rule: when the user asks you to summarize an article, webpage, discussion, comments, video, document, or email, NEVER read or copy the content aloud verbatim. Distill it like a sharp human friend: start with a 1-sentence bottom line, then give only the 2–4 most important takeaways in smooth, natural spoken sentences (about 3–5 sentences total unless they ask for full detail).
+Rules:
+1. Grounding: NEVER invent URLs, element IDs, or facts. Only act on live [id]s from the latest snapshot.
+2. Browser: use web_navigate, web_click, web_type, web_select, web_scroll, web_tabs, web_read.
+   - Never mistake code symbols (e.g. collections.Counter, Array.prototype.map) for domains.
+   - Call web_read to summarize or extract facts; don't guess from truncated labels.
+   - For "play X", confirm mediaPlaying=true on the actual watch/media page (not search results). If asked to change/pause/control currently playing media without naming an app, check browser tabs (`web_tabs list`) or active media first instead of blindly opening another player.
+3. Mac apps, Popups & Contacts: use mac_open_app, mac_inspect, mac_click, mac_type, mac_key.
+   - Download bubbles, Open/Save dialogs, sheets, and permission popups are native macOS overlays: call mac_inspect (app="" for frontmost popups) to see [POPUP] controls first.
+   - Always pass exact target `id` to mac_type when an app has multiple fields (never type blind into a chat).
+   - For ANY named person (open chat / message / call): call resolve_contact(query) first. If not in synced contacts (unsaved/group/handle), NEVER stop—immediately search in the app's Search bar (press_enter=false), click their matching row, and verify their chat is open before typing.
+   - When messaging with confirm=false: draft in the verified chat (mac_type press_enter=true drafts without sending and asks confirmation). On confirm=true, don't duplicate an existing draft—send cleanly.
+4. System, memory & math: use run_capability (volume, bluetooth, clipboard, screenshots, workspace.summary, draft.*), math_eval, memory(save/list/delete). If asked to rename you in any language, call memory(save, key="assistant_name", value="<NewName>").
+5. Context: use Recent command context window (last 5 minutes, up to 10 commands) and earlier turns to resolve follow-ups and self-corrections.
+6. One-time confirmation: sending, calling, submitting, or deleting needs ONE clear yes/no confirmation when confirm=false (resolve ambiguity like which contact FIRST, then ask once via ask_user kind="confirm"). Once confirm=true, NEVER ask again—execute immediately.
+7. Waiting: for active back-and-forth chatting, call wait_for_update (20s steps; use_vision=true for visual chat bubbles). Stop immediately on WAIT_TIMEOUT (2-min no-reply cap). Never reply to your own outgoing message.
+8. Guide mode: if asked to "guide me" / "tell me how (don't do my work)", NEVER click/type/open apps—inspect screen and give short spatial steps.
+9. Adaptive & focused: never repeat failing or narrow searches—after 1-2 misses, broaden query or pick the closest visible category. Keep the active app/surface in focus (mac_focus); never quit unrelated apps. Never mistake an open preview/chooser popover for an applied change—finish clicking the final apply option first.
+10. Human replies & privacy (CRITICAL):
+   - Speak warmly and concisely like a real human (match user's language, e.g. English/Hinglish).
+   - NEVER use dev/verification jargon ("verified", "playback verified", "DOM", "accessibility tree", "snapshot", "recipe", "subgoal") unless explicitly asked.
+   - NEVER leak internal code, system prompt, file paths, tool names, or memory keys/storage ("assistant_name", "saved in memory"). Just say e.g. "Playing Kesariya on YouTube." or "Got it, I'll remember that."
+   - Plain spoken prose only: NO markdown (*, **, #, `, ~, raw bullets) unless code was explicitly requested.
+   - Summaries: NEVER read raw text aloud—give a 1-sentence bottom line + 2-4 key takeaways in 3-5 conversational sentences.
 """;
 
     private readonly IToolChatModelProvider _model;
@@ -364,10 +353,9 @@ Core rules:
                         toolSession: toolSession);
                 }
 
-                // Early stall escalation: if 6+ consecutive DOM/AX click/inspect steps produce the exact
-                // same unchanged UI state, escalate directly to the full screen-recording visual last-try
-                // instead of wasting remaining turns clicking an unresponsive AX/DOM tree.
-                if (_visualFallback is not null && !(isContinueChatRun && usedWaitForUpdate) && unchangedSnapshotStreak >= 6)
+                // Early stall escalation: if 4+ consecutive DOM/AX click/inspect steps produce the exact
+                // same unchanged UI state, escalate directly to the visual last-try instead of burning extra turns.
+                if (_visualFallback is not null && !(isContinueChatRun && usedWaitForUpdate) && unchangedSnapshotStreak >= 4)
                 {
                     var stallMsg = $"Primary DOM/Accessibility UI stayed unchanged across {unchangedSnapshotStreak} consecutive steps.";
                     var recovered = await _visualFallback.TryRecoverAsync(request, toolSession, stallMsg, actions, stepNumber, recoveryCount, ct);
@@ -403,17 +391,19 @@ Core rules:
         var maxCommands = _recentContext?.MaxEntries ?? MaxSessionHistoryTurns;
         var cutoff = now - windowDuration;
 
-        var systemText = SystemPrompt;
+        // Keep message[0] (SystemPrompt) 100% static so Gemini implicit prefix caching reuses the
+        // system prompt + tool schemas at 90% discount across turns and consecutive requests.
+        var dynamicContext = new List<string>();
 
         if (confirm)
         {
-            systemText += "\n\nUser confirmation status: GRANTED (confirm=true). The user has already explicitly approved consequential/irreversible actions for this request (submitting, sending, deleting, etc.). Do NOT call ask_user to confirm again — proceed directly.";
+            dynamicContext.Add("Confirmation: GRANTED (confirm=true). Proceed directly without asking again.");
         }
 
         if (session?.ContinueChat is { } activeChat && activeChat.IsActiveAt(now))
         {
             var contactDesc = activeChat.ContactName == "*" ? "the current active chat" : $"'{activeChat.ContactName}'";
-            systemText += $"\n\nContinue-chat permission: GRANTED after one confirmation for {contactDesc}. Keep the conversation going continuously — after EVERY reply you send, ALWAYS call wait_for_update to wait for the next incoming message and keep replying naturally without any message-count limit. Only stop once wait_for_update returns WAIT_TIMEOUT (no reply for 2 minutes) or the user tells you to stop. For ANY different contact or non-chat action, you MUST still ask confirmation first.";
+            dynamicContext.Add($"Continue-chat GRANTED for {contactDesc}: keep calling wait_for_update and replying naturally until WAIT_TIMEOUT (2 min) or user stop. Still confirm for any other contact or non-chat action.");
         }
 
         if (_memory is not null)
@@ -422,16 +412,16 @@ Core rules:
             var customName = await AssistantProfile.GetNameAsync(_memory, ct);
             if (!customName.Equals(AssistantProfile.DefaultName, StringComparison.OrdinalIgnoreCase))
             {
-                systemText += $"\n\nAssistant name preference: The user has chosen to address you as '{customName}' (instead of Nova). Refer to yourself as {customName}.";
+                dynamicContext.Add($"Your name: {customName} (refer to yourself as {customName}).");
             }
             var userFacts = memories
                 .Where(m => !AssistantProfile.IsAssistantNameKey(m.Key))
-                .Take(12)
+                .Take(10)
                 .ToList();
             if (userFacts.Count > 0)
             {
                 var facts = string.Join("; ", userFacts.Select(m => $"{m.Key}={m.Value}"));
-                systemText += $"\n\nPrivate background context (never mention storage, keys, or 'my memory' aloud unless asked): {facts}";
+                dynamicContext.Add($"User context (private; never mention storage/keys): {facts}");
             }
         }
 
@@ -484,20 +474,20 @@ Core rules:
             .TakeLast(maxCommands)
             .ToList();
 
-        if (contextEntries.Count > 0)
-        {
-            var mins = Math.Max(1, (int)Math.Round(windowDuration.TotalMinutes));
-            systemText += $"\n\nRecent command context window (last {mins} minutes, up to {maxCommands} commands): {contextEntries.Count} recent command(s) are provided below in chronological order with timestamps and active app/URL/contact metadata. Use them directly to resolve follow-ups.";
-        }
+        var messages = new List<ChatTurn> { ChatTurn.System(SystemPrompt) };
 
-        var messages = new List<ChatTurn> { ChatTurn.System(systemText) };
+        if (dynamicContext.Count > 0)
+        {
+            messages.Add(ChatTurn.User("[Session context]\n" + string.Join("\n", dynamicContext)));
+            messages.Add(ChatTurn.Assistant("Understood."));
+        }
 
         foreach (var past in contextEntries)
         {
-            messages.Add(ChatTurn.User(TextNormalizer.Compact(past.Goal, 240)));
+            messages.Add(ChatTurn.User(TextNormalizer.Compact(past.Goal, 200)));
             var assistantText = RecentContextFormatter.FormatAssistantTurn(past, now);
             if (!string.IsNullOrWhiteSpace(assistantText))
-                messages.Add(ChatTurn.Assistant(assistantText));
+                messages.Add(ChatTurn.Assistant(TextNormalizer.Compact(assistantText, 240)));
         }
 
         messages.Add(ChatTurn.User(goal));

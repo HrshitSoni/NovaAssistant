@@ -51,7 +51,31 @@ public static class FastRoutes
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex Volume = new(
-        @"^\s*(?:please\s+)?set\s+(?:the\s+)?(?:output\s+)?volume\s+to\s+(?<level>\d{1,3})\s*(?:%|percent)?\s*$",
+        @"^\s*(?:please\s+)?(?:(?:set|change|put)\s+)?(?:the\s+)?(?:output\s+|system\s+)?volume(?:\s+(?:to|at))?\s+(?<level>\d{1,3})\s*(?:%|percent)?\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex MuteVolume = new(
+        @"^\s*(?:please\s+)?mute(?:\s+(?:the\s+)?(?:volume|audio|sound|mac|speakers))?\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex UnmuteVolume = new(
+        @"^\s*(?:please\s+)?unmute(?:\s+(?:the\s+)?(?:volume|audio|sound|mac|speakers))?\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex MusicToggle = new(
+        @"^\s*(?:please\s+)?(?:pause|resume|play[\s/]+pause|toggle)(?:\s+(?:the\s+)?music)?\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex QuitApp = new(
+        @"^\s*(?:please\s+)?(?:quit|close)\s+(?<app>[A-Za-z][A-Za-z0-9 .\-]{1,30}?)\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex BluetoothConnect = new(
+        @"^\s*(?:please\s+)?(?:turn\s+on\s+bluetooth\s+and\s+)?connect\s+(?:(?:my\s+)?bluetooth\s+)?to\s+(?<device>[A-Za-z0-9][A-Za-z0-9'’ .\-]{1,40}?)(?:\s+(?:on|via)\s+bluetooth)?\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex BluetoothDisconnect = new(
+        @"^\s*(?:please\s+)?disconnect\s+(?<device>[A-Za-z0-9][A-Za-z0-9'’ .\-]{1,40}?)(?:\s+from\s+bluetooth)?\s*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static RouteDecision? TryMatch(string goal, IReadOnlyList<RecipeDefinition> available)
@@ -105,6 +129,31 @@ public static class FastRoutes
         var volume = Volume.Match(goal);
         if (volume.Success && int.TryParse(volume.Groups["level"].Value, out var level) && level is >= 0 and <= 100)
             return Build("system.volume", "fast route: explicit volume level", ("level", level.ToString()));
+
+        if (MuteVolume.IsMatch(goal))
+            return Build("system.volume", "fast route: mute volume", ("level", "0"));
+
+        if (UnmuteVolume.IsMatch(goal))
+            return Build("system.volume", "fast route: unmute volume", ("level", "50"));
+
+        if (MusicToggle.IsMatch(goal))
+            return Build("music.toggle", "fast route: toggle music playback");
+
+        var btConn = BluetoothConnect.Match(goal);
+        if (btConn.Success && goal.Contains("bluetooth", StringComparison.OrdinalIgnoreCase))
+            return Build("bluetooth.connect", "fast route: bluetooth connect", ("device", btConn.Groups["device"].Value.Trim()));
+
+        var btDisc = BluetoothDisconnect.Match(goal);
+        if (btDisc.Success && goal.Contains("bluetooth", StringComparison.OrdinalIgnoreCase))
+            return Build("bluetooth.disconnect", "fast route: bluetooth disconnect", ("device", btDisc.Groups["device"].Value.Trim()));
+
+        var quit = QuitApp.Match(goal);
+        if (quit.Success)
+        {
+            var appName = quit.Groups["app"].Value.Trim();
+            if (!Regex.IsMatch(appName, @"\b(?:all|other|others|tab|tabs|window|windows|and|this|it)\b", RegexOptions.IgnoreCase))
+                return Build("app.quit", "fast route: quit app", ("app", appName));
+        }
 
         return null;
     }

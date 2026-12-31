@@ -200,110 +200,71 @@ public sealed class GenericToolRegistry
 
         return new List<ToolSpec>
         {
-            // --- Browser DOM tools (direct, zero fake-AX translation) ---
-            new("web_navigate",
-                "Open a URL in the active browser (uses extension/CDP directly) and return a compact snapshot of the loaded page.",
-                Schema(new { url = Str("Full URL or domain, e.g. https://example.com"), new_tab = Bool("Open in a new tab (default true)") }, "url")),
+            new("web_navigate", "Open URL in active browser; returns compact DOM snapshot.",
+                Schema(new { url = Str("URL or domain"), new_tab = Bool("New tab (default true)") }, "url")),
 
-            new("web_inspect",
-                "Inspect the active browser tab's live DOM elements (links, buttons, inputs, selects, tabs, sortable headers, Shadow DOM) and mediaPlaying state.",
-                Schema(new { max_elements = Int("Max elements to return (default 90, max 200)") })),
+            new("web_inspect", "Inspect active browser tab DOM elements & mediaPlaying.",
+                Schema(new { max_elements = Int("Max elements (default 65, max 160)") })),
 
-            new("web_click",
-                "Click a live web element by its [id] from the latest web snapshot, wait for navigation if it is a link, and return the refreshed page snapshot.",
-                Schema(new { id = Int("Element [id] from the latest web snapshot") }, "id")),
+            new("web_click", "Click web element [id] from latest snapshot.",
+                Schema(new { id = Int("Element [id]") }, "id")),
 
-            new("web_type",
-                "Type text into a live web input/search box by [id] (replaces existing text) and optionally submit the form/search. Returns refreshed snapshot.",
-                Schema(new { id = Int("Input element [id] from the latest web snapshot"), text = Str("Text to type"), submit = Bool("Submit with Enter after typing (default false)") }, "id", "text")),
+            new("web_type", "Type into web input [id] (optionally submit).",
+                Schema(new { id = Int("Input [id]"), text = Str("Text"), submit = Bool("Press Enter (default false)") }, "id", "text")),
 
-            new("web_select",
-                "Select an option in an HTML <select> dropdown by [id] and return the refreshed page snapshot.",
-                Schema(new { id = Int("Select element [id]"), option = Str("Visible option text or value") }, "id", "option")),
+            new("web_select", "Select option in HTML <select> [id].",
+                Schema(new { id = Int("Select [id]"), option = Str("Option text or value") }, "id", "option")),
 
-            new("web_read",
-                "Read the full visible text of the active web page (for answering questions, summarizing discussions, comparing prices, or reading articles/specs).",
-                Schema(new { max_chars = Int("Max characters to read (default 7000)") })),
+            new("web_read", "Read visible text of active web page (for summarizing/Q&A).",
+                Schema(new { max_chars = Int("Max chars (default 4500)") })),
 
-            new("web_scroll",
-                "Scroll the active browser page up or down and return the refreshed snapshot.",
-                Schema(new { direction = Str("down or up"), pixels = Int("Pixels to scroll (default 600)") }, "direction")),
+            new("web_scroll", "Scroll active page down or up.",
+                Schema(new { direction = Str("down|up"), pixels = Int("Pixels (default 600)") }, "direction")),
 
-            new("web_tabs",
-                "Manage browser tabs and history: list open tabs, switch to a tab by tab_id/url/title, or navigate back/forward.",
-                Schema(new { action = Str("list | switch | back | forward"), tab_id = Str("Tab id when switching"), url = Str("URL substring when switching"), title = Str("Title substring when switching") }, "action")),
+            new("web_tabs", "List/switch browser tabs or navigate back/forward.",
+                Schema(new { action = Str("list|switch|back|forward"), tab_id = Str("Tab id"), url = Str("URL match"), title = Str("Title match") }, "action")),
 
-            // --- Native macOS App tools (Accessibility tree) ---
-            new("mac_open_app",
-                "Open or activate a native macOS application and return a compact snapshot of its Accessibility UI.",
-                Schema(new { app = Str("Application name, e.g. Finder, TextEdit, Calculator, Notes") }, "app")),
+            new("mac_open_app", "Open/activate native Mac app; returns UI snapshot.",
+                Schema(new { app = Str("App name") }, "app")),
 
-            new("mac_inspect",
-                "Inspect a native macOS application's Accessibility UI AND any popups, sheets, download bubbles, Open/Save dialogs, or alerts appearing over it (pass empty app '' to inspect the frontmost window and active popups).",
-                Schema(new { app = Str("Application name, or empty string '' to inspect the frontmost window & popups"), include_menus = Bool("Include top menu bar items (default false)") })),
+            new("mac_inspect", "Inspect Mac app UI & native popups/dialogs/sheets (app='' for frontmost popups).",
+                Schema(new { app = Str("App name or '' for frontmost"), include_menus = Bool("Include menu bar (default false)") })),
 
-            new("mac_click",
-                "Click/press a native macOS UI element or popup/dialog button by its [id] from the latest mac_inspect/mac_open_app snapshot.",
-                Schema(new { app = Str("Application name (or empty string '' for frontmost popup/dialog)"), id = Int("Element [id] from the latest mac snapshot") }, "id")),
+            new("mac_click", "Click Mac UI element or popup button [id].",
+                Schema(new { app = Str("App name or ''"), id = Int("Element [id]") }, "id")),
 
-            new("mac_type",
-                "Type text into a native macOS application (optionally targeting element [id]) and optionally press Enter.",
-                Schema(new { app = Str("Application name"), text = Str("Text to type"), id = Int("Optional target element [id]"), press_enter = Bool("Press Enter after typing (default false)") }, "app", "text")),
+            new("mac_type", "Type into Mac app (pass target [id] when multiple fields exist).",
+                Schema(new { app = Str("App name"), text = Str("Text"), id = Int("Target [id]"), press_enter = Bool("Press Enter (default false)") }, "app", "text")),
 
-            new("mac_key",
-                "Press a key in a native macOS application (enter, escape, tab, up, down, left, right).",
-                Schema(new { app = Str("Application name"), key = Str("Key name") }, "app", "key")),
+            new("mac_key", "Press key in Mac app (enter|escape|tab|up|down|left|right).",
+                Schema(new { app = Str("App name"), key = Str("Key name") }, "app", "key")),
 
-            new("mac_focus",
-                "Focus the real-life visual view on what Nova is working on without closing any apps: bring an app forward ('focus_app'), hide overlapping background windows so only the active utility is visible ('hide_others'), or reveal the desktop cleanly ('show_desktop').",
-                Schema(new
-                {
-                    mode = Str("focus_app | hide_others | show_desktop"),
-                    app = Str("Optional application name to bring to front first")
-                }, "mode")),
+            new("mac_focus", "Bring app forward, hide overlapping windows, or show desktop (never closes apps).",
+                Schema(new { mode = Str("focus_app|hide_others|show_desktop"), app = Str("Optional app") }, "mode")),
 
-            // --- Knowledge, System, Memory, Math, Drafting, Vision & Clarification ---
-            new("web_search",
-                "Headless web search returning top titles, URLs, and snippets (great for finding official site URLs or quick factual answers without opening a browser).",
-                Schema(new { query = Str("Search query") }, "query")),
+            new("web_search", "Headless web search for URLs or quick facts.",
+                Schema(new { query = Str("Query") }, "query")),
 
-            new("math_eval",
-                "Evaluate an exact arithmetic expression locally (supports +, -, *, /, ^, %, '15% of 240', sqrt, etc.).",
-                Schema(new { expression = Str("Math expression") }, "expression")),
+            new("math_eval", "Evaluate exact arithmetic expression locally.",
+                Schema(new { expression = Str("Expression") }, "expression")),
 
-            new("memory",
-                "Save, list, or delete personal facts in Nova's persistent user memory.",
-                Schema(new { action = Str("save | list | delete"), key = Str("Fact key for save/delete"), value = Str("Fact value for save") }, "action")),
+            new("memory", "Save, list, or delete personal user facts.",
+                Schema(new { action = Str("save|list|delete"), key = Str("Key"), value = Str("Value") }, "action")),
 
-            new("resolve_contact",
-                "Resolve a person's exact saved contact name, phone, or email from the user's synced local contact book (filtered in code; never guess contact names). ALWAYS call this FIRST before searching, opening a chat, messaging, or calling any named person.",
-                Schema(new { query = Str("Spoken or typed contact name/nickname, e.g. Mamma, Jay, Om Choubey") }, "query")),
+            new("resolve_contact", "Look up exact saved contact before opening chat/messaging/calling a person.",
+                Schema(new { query = Str("Name or nickname") }, "query")),
 
-            new("run_capability",
-                "Run a canonical macOS system/workspace/drafting capability by id. Available: " + capabilityCatalog,
-                Schema(new
-                {
-                    id = Str("Exact capability id from the list"),
-                    args_json = Str("Optional JSON object string of key-value arguments matching the capability's parameters, e.g. '{\"level\":\"25\"}'")
-                }, "id")),
+            new("run_capability", "Run Mac capability by id. Available: " + capabilityCatalog,
+                Schema(new { id = Str("Capability id"), args_json = Str("Optional JSON args") }, "id")),
 
-            new("vision_check",
-                "Capture an ephemeral 6-second 4-frame screen storyboard, inspect it with the vision model, and delete the file immediately. Use ONLY when stuck, verifying video playback/visual state, or inspecting canvas/visual-only UI.",
-                Schema(new { question = Str("Specific visual question to answer from the screen") }, "question")),
+            new("vision_check", "Ephemeral 4-frame screen check when stuck or inspecting visual-only UI.",
+                Schema(new { question = Str("Specific visual question") }, "question")),
 
-            new("wait_for_update",
-                "Wait briefly (5-30s, default 20s) and re-check a native Mac app or active browser tab for a new reply or async UI update. Automatically enforces a hard 2-minute (120s) no-reply timeout so Nova never waits forever.",
-                Schema(new
-                {
-                    seconds = Int("Seconds to wait before re-checking (5-30, default 20)"),
-                    app = Str("Optional native macOS app name to re-inspect (omit to re-inspect active browser tab)"),
-                    use_vision = Bool("Also run an ephemeral visual check to read chat bubbles or visual-only updates (default false)"),
-                    question = Str("Optional visual question when use_vision=true")
-                })),
+            new("wait_for_update", "Wait 5-30s (default 20s) and re-check app/tab for replies (hard 120s no-reply cap).",
+                Schema(new { seconds = Int("5-30s"), app = Str("Mac app (omit for browser)"), use_vision = Bool("Visual check"), question = Str("Visual question") })),
 
-            new("ask_user",
-                "Pause and ask the user a short question when a genuine ambiguity or risky/irreversible confirmation requires their decision.",
-                Schema(new { question = Str("Concise question for the user"), kind = Str("clarify | confirm (default clarify)") }, "question"))
+            new("ask_user", "Ask user one short clarifying or yes/no confirmation question.",
+                Schema(new { question = Str("Short question"), kind = Str("clarify|confirm") }, "question"))
         };
     }
 
@@ -382,7 +343,7 @@ public sealed class GenericToolRegistry
         RecordWebAction(session, "web.navigate", navArgs, ActionRisk.Navigation);
 
         // Inspect loaded page (brief retry if tab is still transitioning off chrome://newtab).
-        var snap = await InspectWebSnapshotAsync(session, maxElements: 90, retries: 2, ct);
+        var snap = await InspectWebSnapshotAsync(session, maxElements: 65, retries: 2, ct);
         if (string.IsNullOrWhiteSpace(session.LastWebUrl))
             session.LastWebUrl = url;
         return GenericToolResult.Success($"Navigated to {url}.\n{snap.Text}", compactTag: "web_snapshot", verified: snap.Ok);
@@ -390,7 +351,7 @@ public sealed class GenericToolRegistry
 
     private async Task<GenericToolResult> WebInspectAsync(JsonElement args, GenericToolSession session, CancellationToken ct)
     {
-        var max = Math.Clamp(GetInt(args, "max_elements", 90), 20, 200);
+        var max = Math.Clamp(GetInt(args, "max_elements", 65), 20, 160);
         var snap = await InspectWebSnapshotAsync(session, max, retries: 1, ct);
         return snap.Ok
             ? GenericToolResult.Success(snap.Text, compactTag: "web_snapshot")
@@ -441,7 +402,7 @@ public sealed class GenericToolRegistry
             session.LastWaitSnapshot = string.Empty;
         }
 
-        var snap = await InspectWebSnapshotAsync(session, maxElements: 90, retries: 1, ct);
+        var snap = await InspectWebSnapshotAsync(session, maxElements: 65, retries: 1, ct);
         if (!session.OpenedExpectedContact && IsExpectedContactHeaderVisible(session))
             session.OpenedExpectedContact = true;
 
@@ -454,7 +415,7 @@ public sealed class GenericToolRegistry
             for (var i = 0; i < 3 && !session.LastWebMediaPlaying; i++)
             {
                 await Delay(TimeSpan.FromMilliseconds(700), ct);
-                snap = await InspectWebSnapshotAsync(session, maxElements: 90, retries: 0, ct);
+                snap = await InspectWebSnapshotAsync(session, maxElements: 65, retries: 0, ct);
             }
         }
 
@@ -532,7 +493,7 @@ public sealed class GenericToolRegistry
             await Delay(TimeSpan.FromMilliseconds(850), ct);
         }
 
-        var snap = await InspectWebSnapshotAsync(session, maxElements: 90, retries: 1, ct);
+        var snap = await InspectWebSnapshotAsync(session, maxElements: 65, retries: 1, ct);
         return GenericToolResult.Success(
             $"Typed '{TextNormalizer.Compact(text, 60)}' into [{id}] (submit={submit}).\n{snap.Text}",
             compactTag: "web_snapshot");
@@ -558,13 +519,13 @@ public sealed class GenericToolRegistry
             return GenericToolResult.Error($"web_select failed: {res.Message}");
         session.HadNonWebMutation = true;
 
-        var snap = await InspectWebSnapshotAsync(session, maxElements: 90, retries: 1, ct);
+        var snap = await InspectWebSnapshotAsync(session, maxElements: 65, retries: 1, ct);
         return GenericToolResult.Success($"Selected '{option}' in [{id}].\n{snap.Text}", compactTag: "web_snapshot");
     }
 
     private async Task<GenericToolResult> WebReadAsync(JsonElement args, GenericToolSession session, CancellationToken ct)
     {
-        var maxChars = Math.Clamp(GetInt(args, "max_chars", 7000), 500, 20000);
+        var maxChars = Math.Clamp(GetInt(args, "max_chars", 4500), 500, 14000);
         var res = await SendDeviceAsync(session, "web.read", new() { ["maxChars"] = maxChars.ToString() }, ct);
         if (!res.Success || string.IsNullOrWhiteSpace(res.Message))
             return GenericToolResult.Error($"web_read failed: {res.Message}");
@@ -582,11 +543,11 @@ public sealed class GenericToolRegistry
             session.LastWebTitle = title;
             session.LastWebUrl = url;
             RecordWebAction(session, "web.read", new() { ["maxChars"] = maxChars.ToString() }, ActionRisk.Meta);
-            return GenericToolResult.Success($"PAGE: {title}\nURL: {url}\n---\n{text}");
+            return GenericToolResult.Success($"PAGE: {title}\nURL: {url}\n---\n{text}", compactTag: "web_read");
         }
         catch (JsonException)
         {
-            return GenericToolResult.Success(TextNormalizer.Compact(res.Message, maxChars));
+            return GenericToolResult.Success(TextNormalizer.Compact(res.Message, maxChars), compactTag: "web_read");
         }
     }
 
@@ -604,7 +565,7 @@ public sealed class GenericToolRegistry
         if (!res.Success)
             return GenericToolResult.Error($"web_scroll failed: {res.Message}");
 
-        var snap = await InspectWebSnapshotAsync(session, maxElements: 90, retries: 0, ct);
+        var snap = await InspectWebSnapshotAsync(session, maxElements: 65, retries: 0, ct);
         return GenericToolResult.Success($"Scrolled {direction} {pixels}px.\n{snap.Text}", compactTag: "web_snapshot");
     }
 
@@ -631,7 +592,7 @@ public sealed class GenericToolRegistry
                 var res = await SendDeviceAsync(session, "web.switch_tab", swArgs, ct);
                 if (!res.Success) return GenericToolResult.Error($"web_tabs switch failed: {res.Message}");
                 session.HadNonWebMutation = true;
-                var snap = await InspectWebSnapshotAsync(session, maxElements: 90, retries: 1, ct);
+                var snap = await InspectWebSnapshotAsync(session, maxElements: 65, retries: 1, ct);
                 return GenericToolResult.Success($"Switched tab.\n{snap.Text}", compactTag: "web_snapshot");
             }
             case "back":
@@ -641,7 +602,7 @@ public sealed class GenericToolRegistry
                 if (!res.Success) return GenericToolResult.Error($"web_tabs {action} failed: {res.Message}");
                 if (action == "back") RecordWebAction(session, "web.back", new(), ActionRisk.Navigation);
                 else session.HadNonWebMutation = true;
-                var snap = await InspectWebSnapshotAsync(session, maxElements: 90, retries: 1, ct);
+                var snap = await InspectWebSnapshotAsync(session, maxElements: 65, retries: 1, ct);
                 return GenericToolResult.Success($"Navigated {action}.\n{snap.Text}", compactTag: "web_snapshot");
             }
             default:
@@ -1306,7 +1267,7 @@ public sealed class GenericToolRegistry
         }
         else
         {
-            var snap = await InspectWebSnapshotAsync(session, maxElements: 90, retries: 0, ct);
+            var snap = await InspectWebSnapshotAsync(session, maxElements: 65, retries: 0, ct);
             obsText = snap.Text;
             compactTag = "web_snapshot";
         }
@@ -1450,7 +1411,7 @@ public sealed class GenericToolRegistry
             sb.AppendLine($"STATE: scroll={scrollY}/{maxScrollY} | mediaPlaying={mediaPlaying} | elements={lines.Count}/{total}");
             foreach (var line in lines)
             {
-                if (sb.Length + line.Length + 2 > 5400)
+                if (sb.Length + line.Length + 2 > 3400)
                 {
                     sb.AppendLine($"... ({lines.Count - sb.ToString().Count(c => c == '\n') + 3} more elements omitted; use web_scroll or web_read)");
                     break;
@@ -1472,7 +1433,7 @@ public sealed class GenericToolRegistry
         {
             ["app"] = app,
             ["maxDepth"] = "14",
-            ["maxElements"] = "160"
+            ["maxElements"] = "110"
         }, ct);
         if (!res.Success || string.IsNullOrWhiteSpace(res.Message))
             return (false, $"mac_inspect failed for '{app}': {res.Message}");
@@ -1532,7 +1493,7 @@ public sealed class GenericToolRegistry
             sb.AppendLine($"APP: {app} (elements={lines.Count}, menus={(showMenus ? "shown" : "hidden")})");
             foreach (var line in lines)
             {
-                if (sb.Length + line.Length + 2 > 4500) break;
+                if (sb.Length + line.Length + 2 > 3000) break;
                 sb.AppendLine(line);
             }
             return (true, sb.ToString().Trim());

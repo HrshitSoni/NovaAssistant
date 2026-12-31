@@ -554,7 +554,7 @@ public class GenericAgentTests
         // must immediately grant confirmation instead of pausing in an infinite NeedsConfirmation loop.
         model.Enqueue((msgs, _) =>
         {
-            Assert.Contains("GRANTED (confirm=true)", msgs[0].Content ?? string.Empty);
+            Assert.Contains(msgs, m => (m.Content ?? string.Empty).Contains("GRANTED (confirm=true)"));
             return new ToolChatReply("", new[] { new ToolCall("c1", "ask_user", "{\"kind\":\"confirm\",\"question\":\"Do you confirm submitting?\"}") }, "tool_calls");
         });
         model.Enqueue(new ToolChatReply("Submitted successfully.", Array.Empty<ToolCall>(), "stop"));

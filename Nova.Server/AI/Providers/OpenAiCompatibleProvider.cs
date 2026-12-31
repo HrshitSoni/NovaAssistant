@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Nova.Server.AI;
+using Nova.Server.Diagnostics;
 
 namespace Nova.Server.AI.Providers;
 
@@ -10,6 +11,7 @@ public class OpenAiCompatibleProvider : IChatModelProvider, IToolChatModelProvid
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _configuration;
     private readonly string? _modelOverride;
+    private readonly TokenUsageTracker? _usageTracker;
 
     /// <summary>Injectable so retry/backoff tests do not sleep.</summary>
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } =
@@ -95,19 +97,22 @@ public class OpenAiCompatibleProvider : IChatModelProvider, IToolChatModelProvid
     [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
     public OpenAiCompatibleProvider(
         HttpClient httpClient,
-        IConfiguration configuration)
-        : this(httpClient, configuration, null)
+        IConfiguration configuration,
+        TokenUsageTracker? usageTracker = null)
+        : this(httpClient, configuration, null, usageTracker)
     {
     }
 
     internal OpenAiCompatibleProvider(
         HttpClient httpClient,
         IConfiguration configuration,
-        string? modelOverride)
+        string? modelOverride,
+        TokenUsageTracker? usageTracker = null)
     {
         _httpClient = httpClient;
         _configuration = configuration;
         _modelOverride = string.IsNullOrWhiteSpace(modelOverride) ? null : modelOverride.Trim();
+        _usageTracker = usageTracker;
     }
 
     public async Task<string> GetResponseAsync(
@@ -410,6 +415,7 @@ public class OpenAiCompatibleProvider : IChatModelProvider, IToolChatModelProvid
             (reportedPromptTokens ? string.Empty : " (estimated prompt size; host reported no usage)"));
 
         LastUsage = new PromptUsage(promptTokens, cachedTokens, completionTokens, finishReason);
+        _usageTracker?.Record(model, promptTokens, cachedTokens, completionTokens);
 
         if (!messageElement.TryGetProperty(
                 "content",
@@ -640,6 +646,7 @@ public class OpenAiCompatibleProvider : IChatModelProvider, IToolChatModelProvid
                 ? cn
                 : 0;
             LastUsage = new PromptUsage(pt, cached, ct2, finishReason);
+            _usageTracker?.Record(model, pt, cached, ct2);
             var cacheNote = cached > 0 ? $", {cached} cached ({cached * 100.0 / Math.Max(1, pt):0}%)" : string.Empty;
             Console.WriteLine($"Tool model tokens: prompt {pt}{cacheNote}, completion {ct2}, finish {finishReason}");
         }

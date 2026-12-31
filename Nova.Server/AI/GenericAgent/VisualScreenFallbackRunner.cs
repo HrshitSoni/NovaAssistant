@@ -20,7 +20,7 @@ namespace Nova.Server.AI.GenericAgent;
 /// </summary>
 public sealed class VisualScreenFallbackRunner
 {
-    public const int DefaultMaxSteps = 12;
+    public const int DefaultMaxSteps = 6;
 
     private static readonly Regex ConsequentialTarget = new(
         @"\b(?:send|submit|delete|remove|trash|buy|purchase|pay\s*now|checkout|place\s+order|post|publish|call|dial|transfer|confirm\s+order|forward|reply\s+all)\b",

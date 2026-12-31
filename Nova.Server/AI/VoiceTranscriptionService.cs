@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Nova.Server.AI.Providers;
+using Nova.Server.Diagnostics;
 
 namespace Nova.Server.AI;
 
@@ -21,7 +22,7 @@ public sealed class VoiceTranscriptionService
 {
     public const int MaxAudioBytes = 5 * 1024 * 1024; // 5 MB (~160s of 16kHz 16-bit mono WAV)
     private const string DefaultGoogleBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
-    private const string DefaultGeminiVoiceModel = "gemini-3.5-flash";
+    private const string DefaultGeminiVoiceModel = "gemini-3.5-flash-lite";
 
     private static string BuildTranscriptionPrompt(string? assistantName)
     {
@@ -33,6 +34,7 @@ public sealed class VoiceTranscriptionService
 
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _configuration;
+    private readonly TokenUsageTracker? _usageTracker;
 
     /// <summary>Injectable so unit tests never read real shell environment variables.</summary>
     internal Func<string?, string?> EnvironmentApiKey { get; set; } = baseUrl =>
@@ -45,10 +47,11 @@ public sealed class VoiceTranscriptionService
     internal Func<string?> GeminiApiKey { get; set; } =
         () => Environment.GetEnvironmentVariable("GEMINI_API_KEY");
 
-    public VoiceTranscriptionService(HttpClient httpClient, IConfiguration configuration)
+    public VoiceTranscriptionService(HttpClient httpClient, IConfiguration configuration, TokenUsageTracker? usageTracker = null)
     {
         _httpClient = httpClient;
         _configuration = configuration;
+        _usageTracker = usageTracker;
     }
 
     public async Task<VoiceTranscriptionResult> TranscribeWavAsync(
@@ -167,6 +170,18 @@ public sealed class VoiceTranscriptionService
             var rawText = msg.TryGetProperty("content", out var contentEl) && contentEl.ValueKind == JsonValueKind.String
                 ? contentEl.GetString() ?? string.Empty
                 : string.Empty;
+
+            if (doc.RootElement.TryGetProperty("usage", out var usageEl) && usageEl.ValueKind == JsonValueKind.Object)
+            {
+                var pt = usageEl.TryGetProperty("prompt_tokens", out var ptp) && ptp.TryGetInt32(out var ptn) ? ptn : 0;
+                var ct2 = usageEl.TryGetProperty("completion_tokens", out var ctp) && ctp.TryGetInt32(out var ctn) ? ctn : 0;
+                var cached = usageEl.TryGetProperty("prompt_tokens_details", out var ptd) &&
+                             ptd.ValueKind == JsonValueKind.Object &&
+                             ptd.TryGetProperty("cached_tokens", out var cp) && cp.TryGetInt32(out var cn)
+                    ? cn
+                    : 0;
+                _usageTracker?.Record(model, pt, cached, ct2);
+            }
 
             var cleaned = CleanTranscript(rawText, assistantName);
             return new VoiceTranscriptionResult(true, cleaned, engine, model);

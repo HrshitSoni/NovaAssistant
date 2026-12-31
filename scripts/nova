@@ -4,7 +4,7 @@ set -euo pipefail
 NOVA_URL="${NOVA_URL:-http://localhost:5059}"
 
 if [ $# -eq 0 ]; then
-  echo "Usage: nova up [--build|status|logs] | nova down | nova <goal> [-y] | nova stop | nova quit | nova doctor | nova runs [id] | nova recipes | nova memory | nova context [clear] | nova contacts [sync|import <csv>|search <name>]"
+  echo "Usage: nova up [--build|status|logs] | nova down | nova usage | nova <goal> [-y] | nova stop | nova quit | nova doctor | nova runs [id] | nova recipes | nova memory | nova context [clear] | nova contacts [sync|import <csv>|search <name>]"
   exit 1
 fi
 
@@ -17,6 +17,17 @@ case "$1" in
     ;;
   down)
     exec "$SCRIPT_DIR/nova-up" stop
+    ;;
+  usage)
+    curl -sS --fail "$NOVA_URL/usage" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+for label, key in [('Today (' + d.get('date','') + ')', 'today'), ('Month (' + d.get('month','') + ')', 'thisMonth')]:
+    p = d.get(key, {})
+    print(f\"{label}: {p.get('calls',0)} calls | in={p.get('promptTokens',0):,} (cached {p.get('cacheHitPct',0)}%) | out={p.get('completionTokens',0):,} | ~Rs {p.get('estimatedInr',0):.2f} (\${p.get('estimatedUsd',0):.4f})\")
+    for m, b in (p.get('byModel') or {}).items():
+        print(f\"  - {m}: {b.get('calls',0)} calls | in={b.get('promptTokens',0):,} | out={b.get('completionTokens',0):,} | ~Rs {b.get('estimatedInr',0):.2f}\")
+"
     ;;
   stop|quit)
     curl -sS -X POST "$NOVA_URL/agent/stop" | python3 -c "

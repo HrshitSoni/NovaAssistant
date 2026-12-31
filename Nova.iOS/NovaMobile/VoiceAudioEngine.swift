@@ -6,7 +6,7 @@ import Speech
 /// + boosted speech tap forwarding for iOS foreground & background voice capture.
 final class MobileAudioBuffer: @unchecked Sendable {
     private let lock = NSLock()
-    private let preRollMaxSamples = Int(16000 * 1.2)
+    private let preRollMaxSamples = Int(16000 * 0.65)
     private let captureMaxSamples = Int(16000 * 25.0)
     private var preRoll: [Int16] = []
     private var captured: [Int16] = []
@@ -39,8 +39,8 @@ final class MobileAudioBuffer: @unchecked Sendable {
         lock.unlock()
 
         guard samples.count >= 1600 else { return nil }
-        let threshold: Int16 = 240
-        let pad = 2400
+        let threshold: Int16 = 220
+        let pad = 1600
         if let first = samples.firstIndex(where: { abs(Int32($0)) >= Int32(threshold) }),
            let last = samples.lastIndex(where: { abs(Int32($0)) >= Int32(threshold) }) {
             let start = max(0, first - pad)
@@ -220,11 +220,21 @@ final class MobileSpeechPlayer: NSObject, AVAudioPlayerDelegate, AVSpeechSynthes
         return max(0.08, min(0.95, (db + 46.0) / 40.0))
     }
 
-    func speak(_ rawText: String, baseUrl: String) {
+    func speak(_ rawText: String, baseUrl: String, preloadedMp3: Data? = nil) {
         stop()
         let cleaned = Self.cleanForSpeech(rawText)
         guard !cleaned.isEmpty else {
             if let cb = onDidFinish { Task { @MainActor in cb() } }
+            return
+        }
+
+        if let mp3 = preloadedMp3, mp3.count >= 128 {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if !self.playMp3(mp3) {
+                    self.speakLocalFallback(cleaned)
+                }
+            }
             return
         }
 

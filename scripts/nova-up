@@ -105,7 +105,7 @@ fi
 mkdir -p "$LOG_DIR"
 stop_all
 
-# 1. Launch Nova.Server with Gemini 3.5 Flash (bind 0.0.0.0 so iPhone on same Wi-Fi can reach it too)
+# 1. Launch Nova.Server with Gemini 3.5 Flash (full intelligence + lean cached prompts; 3.5-flash-lite for cheap STT; bind 0.0.0.0 for LAN iPhone)
 (
   cd "$ROOT/Nova.Server"
   export ASPNETCORE_ENVIRONMENT="Development"
@@ -114,7 +114,9 @@ stop_all
   export Model__BaseUrl="${Model__BaseUrl:-https://generativelanguage.googleapis.com/v1beta/openai}"
   export Model__Model="${Model__Model:-gemini-3.5-flash}"
   export Model__ReasoningEffort="${Model__ReasoningEffort:-low}"
-  export Model__MaxTokens="${Model__MaxTokens:-4096}"
+  export Model__MaxTokens="${Model__MaxTokens:-1536}"
+  export Voice__Model="${Voice__Model:-gemini-3.5-flash-lite}"
+  export Voice__ReasoningEffort="${Voice__ReasoningEffort:-minimal}"
   nohup dotnet "$SERVER_DLL" </dev/null >"$LOG_DIR/server.log" 2>&1 &!
 )
 
@@ -162,7 +164,7 @@ ACTIVE_NAME="$(curl -sS "$SERVER_URL/assistant/profile" 2>/dev/null | python3 -c
 LAN_HOST="$(scutil --get LocalHostName 2>/dev/null || hostname -s)"
 LAN_IP="$(ifconfig en0 2>/dev/null | awk '/inet /{print $2; exit}' || true)"
 echo "Nova is up!"
-echo "  1. Server:   OK ($SERVER_URL | LAN: http://${LAN_HOST}.local:5059${LAN_IP:+ / http://${LAN_IP}:5059})"
+echo "  1. Server:   OK ($SERVER_URL | ${Model__Model:-gemini-3.5-flash} | LAN: http://${LAN_HOST}.local:5059${LAN_IP:+ / http://${LAN_IP}:5059})"
 echo "  2. MacAgent: $([[ "$agent_ready" -eq 1 ]] && echo "CONNECTED (ws://127.0.0.1:5065/ws)" || echo "STARTING (check .local/logs/macagent.log)")"
 echo "  3. MenuBar:  RUNNING (active name: $ACTIVE_NAME | hotkey: Option+Space)"
 echo "  Logs:        $LOG_DIR/{server,macagent}.log"

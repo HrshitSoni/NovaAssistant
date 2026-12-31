@@ -9,10 +9,12 @@ struct NovaPingResponse {
 struct NovaAgentResponse {
     let sessionId: String?
     let assistantName: String?
+    let transcript: String?
     let status: String
     let message: String
     let prompt: String?
     let confirmMode: String
+    let audioBase64: String?
 }
 
 /// Lightweight HTTP client talking to Nova.Server (local Mac LAN today, hosted HTTPS URL later).
@@ -80,19 +82,67 @@ final class NovaApiClient {
         req.httpBody = try JSONSerialization.data(withJSONObject: payload)
 
         let (data, _) = try await session.data(for: req)
-        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        return Self.parseAgentResponse(data: data, defaultChannel: inputChannel)
+    }
+
+    /// Single-shot voice command: sends raw trimmed WAV straight to Nova.Server on Mac,
+    /// which transcribes via Gemini and executes immediately in one round-trip.
+    func sendVoiceCommand(
+        baseUrl: String,
+        wavData: Data,
+        sessionId: String,
+        confirm: Bool = false,
+        fallbackText: String? = nil,
+        includeAudio: Bool = false
+    ) async throws -> NovaAgentResponse {
+        guard let url = URL(string: "\(Self.normalizedBaseUrl(baseUrl))/voice/command") else {
+            throw URLError(.badURL)
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 1800
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var payload: [String: Any] = [
+            "audioBase64": wavData.base64EncodedString(),
+            "format": "wav",
+            "sessionId": sessionId,
+            "confirm": confirm,
+            "includeAudio": includeAudio
+        ]
+        if let fb = fallbackText, !fb.isEmpty {
+            payload["fallbackText"] = fb
+        }
+        req.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (data, _) = try await session.data(for: req)
+        return Self.parseAgentResponse(data: data, defaultChannel: "voice")
+    }
+
+    private static func parseAgentResponse(data: Data, defaultChannel: String) -> NovaAgentResponse {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             let fallbackText = String(data: data, encoding: .utf8) ?? "Couldn't read server response."
-            return NovaAgentResponse(sessionId: nil, assistantName: nil, status: "Error", message: fallbackText, prompt: nil, confirmMode: inputChannel)
+            return NovaAgentResponse(
+                sessionId: nil,
+                assistantName: nil,
+                transcript: nil,
+                status: "Error",
+                message: fallbackText,
+                prompt: nil,
+                confirmMode: defaultChannel,
+                audioBase64: nil
+            )
         }
 
         let message = (obj["message"] as? String) ?? (obj["summary"] as? String) ?? (obj["error"] as? String) ?? ""
         return NovaAgentResponse(
             sessionId: obj["sessionId"] as? String,
             assistantName: (obj["assistantName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+            transcript: (obj["transcript"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
             status: (obj["status"] as? String) ?? "Completed",
             message: message,
             prompt: obj["prompt"] as? String,
-            confirmMode: (obj["confirmMode"] as? String) ?? inputChannel
+            confirmMode: (obj["confirmMode"] as? String) ?? defaultChannel,
+            audioBase64: obj["audioBase64"] as? String
         )
     }
 
